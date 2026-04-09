@@ -1,0 +1,471 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/alarm_audio_service.dart';
+import '../providers/alarm_providers.dart';
+import '../providers/edit_alarm_provider.dart';
+import '../widgets/one_time_repeat_toggle.dart';
+import '../widgets/radius_slider_widget.dart';
+import '../widgets/stop_tile_widget.dart';
+import 'add_stop_page.dart';
+
+class EditAlarmPage extends ConsumerStatefulWidget {
+  /// Null = create new alarm; non-null = edit existing.
+  final String? existingAlarmId;
+
+  const EditAlarmPage({super.key, this.existingAlarmId});
+
+  @override
+  ConsumerState<EditAlarmPage> createState() => _EditAlarmPageState();
+}
+
+class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
+  late final TextEditingController _labelCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final notifier = ref.read(editAlarmProvider.notifier);
+    if (widget.existingAlarmId != null) {
+      final alarms = ref.read(alarmListProvider).value ?? [];
+      final existing =
+          alarms.firstWhere((a) => a.id == widget.existingAlarmId);
+      notifier.load(existing);
+      _labelCtrl = TextEditingController(text: existing.label);
+    } else {
+      notifier.reset();
+      _labelCtrl = TextEditingController();
+    }
+  }
+
+  @override
+  void dispose() {
+    _labelCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final notifier = ref.read(editAlarmProvider.notifier);
+    notifier.setLabel(_labelCtrl.text.trim());
+    final draft = ref.read(editAlarmProvider);
+
+    if (draft.label.isEmpty) {
+      _showError('Please enter a label for the alarm.');
+      return;
+    }
+    if (draft.stops.isEmpty) {
+      _showError('Add at least one destination stop.');
+      return;
+    }
+
+    notifier.setSaving(true);
+    try {
+      await ref.read(alarmListProvider.notifier).add(draft.toAlarm());
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      _showError('Error saving alarm: $e');
+    } finally {
+      notifier.setSaving(false);
+    }
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: AppColors.error,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _addStop() async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const AddStopPage()),
+    );
+    if (result == true) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = ref.watch(editAlarmProvider);
+    final settings = draft.settings;
+    final isNew = widget.existingAlarmId == null;
+
+    return Scaffold(
+      backgroundColor: Colors.grey.shade50,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        leading: TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel',
+              style: TextStyle(color: AppColors.primary, fontSize: 15)),
+        ),
+        leadingWidth: 80,
+        centerTitle: true,
+        title: Text(
+          isNew ? 'New Alarm' : 'Edit Alarm',
+          style: const TextStyle(
+              fontWeight: FontWeight.w700, fontSize: 17, color: Colors.black),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ── Map placeholder ─────────────────────────────────────────────
+          _MapPlaceholder(stops: draft.stops),
+          const SizedBox(height: 16),
+
+          // ── Stops section ────────────────────────────────────────────────
+          _SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'DESTINATIONS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    if (draft.stops.length > 1)
+                      Switch(
+                        value: settings.sameRadiusForAll,
+                        onChanged: (v) => ref
+                            .read(editAlarmProvider.notifier)
+                            .setSameRadiusForAll(v),
+                        activeThumbColor: AppColors.primary,
+                      ),
+                    if (draft.stops.length > 1)
+                      const Text('Same radius',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (draft.stops.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Center(
+                      child: Text(
+                        'No stops yet. Tap + to add one.',
+                        style: TextStyle(
+                            color: Colors.grey.shade500, fontSize: 13),
+                      ),
+                    ),
+                  )
+                else
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: draft.stops.length,
+                    onReorder: (oldI, newI) => ref
+                        .read(editAlarmProvider.notifier)
+                        .reorderStops(oldI, newI),
+                    itemBuilder: (ctx, i) {
+                      final stop = draft.stops[i];
+                      return StopTileWidget(
+                        key: ValueKey(stop.id),
+                        stop: stop,
+                        index: i,
+                        showRadiusField: !settings.sameRadiusForAll,
+                      );
+                    },
+                  ),
+                const Divider(height: 1),
+                TextButton.icon(
+                  onPressed: _addStop,
+                  icon: const Icon(Icons.add_circle_outline_rounded,
+                      color: AppColors.primary, size: 18),
+                  label: const Text('Add stop',
+                      style: TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ── Trigger Zone slider ─────────────────────────────────────────
+          _SectionCard(
+            child: RadiusSliderWidget(
+              value: settings.defaultRadiusMeters,
+              onChanged: (v) =>
+                  ref.read(editAlarmProvider.notifier).setRadius(v),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ── One-time / Repeat toggle ────────────────────────────────────
+          _SectionCard(
+            child: OneTimeRepeatToggle(
+              isOneTime: settings.isOneTime,
+              onChanged: (v) =>
+                  ref.read(editAlarmProvider.notifier).setOneTime(v),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ── Label / Sound / Vibration ───────────────────────────────────
+          _SectionCard(
+            child: Column(
+              children: [
+                // Label
+                _SettingRow(
+                  icon: Icons.label_outline_rounded,
+                  iconColor: AppColors.primary,
+                  iconBg: AppColors.primaryLight,
+                  label: 'Label',
+                  trailing: Expanded(
+                    child: TextField(
+                      controller: _labelCtrl,
+                      textAlign: TextAlign.right,
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        hintText: 'e.g. Arriving at Work',
+                        hintStyle:
+                            TextStyle(color: AppColors.textMuted, fontSize: 14),
+                      ),
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+
+                // Sound
+                _SettingRow(
+                  icon: Icons.music_note_rounded,
+                  iconColor: const Color(0xFFF59E0B),
+                  iconBg: const Color(0xFFFEF3C7),
+                  label: 'Sound',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        settings.sound ?? 'Default',
+                        style: const TextStyle(
+                            color: AppColors.textSecondary, fontSize: 14),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded,
+                          color: AppColors.textMuted, size: 18),
+                    ],
+                  ),
+                  onTap: () => _showSoundPicker(context, settings.sound),
+                ),
+                const Divider(height: 1),
+
+                // Vibration
+                _SettingRow(
+                  icon: Icons.vibration_rounded,
+                  iconColor: const Color(0xFF7C3AED),
+                  iconBg: const Color(0xFFF3E8FF),
+                  label: 'Vibration',
+                  trailing: Switch(
+                    value: settings.vibration,
+                    onChanged: (v) =>
+                        ref.read(editAlarmProvider.notifier).setVibration(v),
+                    activeThumbColor: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 32),
+
+          // ── Save button ─────────────────────────────────────────────────
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: ElevatedButton.icon(
+              onPressed: draft.isSaving ? null : _save,
+              icon: draft.isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save_rounded, size: 20),
+              label: Text(
+                isNew ? 'Create Alarm' : 'Save Changes',
+                style: const TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  void _showSoundPicker(BuildContext context, String? current) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) {
+        final options = ['Default', ...AlarmAudioService.sounds];
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 12),
+              ...options.map((name) {
+                final isSelected = (current ?? 'Default') == name;
+                return ListTile(
+                  title: Text(name,
+                      style: TextStyle(
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w400)),
+                  trailing: isSelected
+                      ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                      : null,
+                  onTap: () {
+                    ref.read(editAlarmProvider.notifier).setSound(
+                        name == 'Default' ? null : name);
+                    Navigator.pop(context);
+                  },
+                );
+              }),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ── Local widgets ─────────────────────────────────────────────────────────────
+
+class _MapPlaceholder extends StatelessWidget {
+  final List stops;
+
+  const _MapPlaceholder({required this.stops});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 180,
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.map_rounded,
+                size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 8),
+            Text(
+              stops.isEmpty
+                  ? 'Add stops to see them on the map'
+                  : '${stops.length} stop(s) added',
+              style:
+                  TextStyle(color: Colors.grey.shade500, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  final Widget child;
+
+  const _SectionCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2))
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: child,
+    );
+  }
+}
+
+class _SettingRow extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String label;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  const _SettingRow({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.label,
+    required this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                  color: iconBg, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: iconColor, size: 18),
+            ),
+            const SizedBox(width: 12),
+            Text(label,
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            const Spacer(),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
