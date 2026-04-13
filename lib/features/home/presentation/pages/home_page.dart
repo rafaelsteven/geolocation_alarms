@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../alarms/domain/entities/alarm.dart';
+import '../../../alarms/domain/entities/alarm_stop.dart';
 import '../../../alarms/presentation/pages/alarm_ringing_page.dart';
 import '../../../alarms/presentation/pages/edit_alarm_page.dart';
 import '../../../alarms/presentation/providers/alarm_providers.dart';
-import '../widgets/location_card_widget.dart';
+import '../../../settings/presentation/pages/settings_page.dart';
+import 'alarm_map_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -63,11 +68,19 @@ class _HomePageState extends ConsumerState<HomePage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
               children: [
-                const LocationCardWidget(
-                  locationName: 'Your location',
-                  accuracy: 'High',
-                  gpsActive: true,
-                ),
+                // ── Active alarm map card ──────────────────────────────
+                if (active.isNotEmpty)
+                  _ActiveAlarmCard(
+                    alarm: active.first,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            AlarmMapPage(alarm: active.first),
+                      ),
+                    ),
+                  )
+                else
+                  _NoActiveAlarmCard(onAdd: () => _openEditPage(context)),
                 const SizedBox(height: 28),
                 if (alarms.isEmpty)
                   _EmptyState(onAdd: () => _openEditPage(context))
@@ -188,15 +201,113 @@ class _HomePageState extends ConsumerState<HomePage> {
       actions: [
         IconButton(
           icon: const Icon(Icons.search_rounded, color: AppColors.textLight),
-          onPressed: () {},
+          onPressed: () async {
+            final alarms = ref.read(alarmListProvider).value ?? [];
+            final result = await showSearch<Alarm?>(
+              context: context,
+              delegate: _AlarmSearchDelegate(alarms),
+            );
+            if (result != null && mounted) {
+              _openEditPage(context, id: result.id);
+            }
+          },
         ),
         IconButton(
           icon: const Icon(Icons.account_circle_outlined,
               color: AppColors.textLight),
-          onPressed: () {},
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SettingsPage()),
+          ),
         ),
         const SizedBox(width: 4),
       ],
+    );
+  }
+}
+
+// ── Search delegate ───────────────────────────────────────────────────────────
+
+class _AlarmSearchDelegate extends SearchDelegate<Alarm?> {
+  final List<Alarm> alarms;
+
+  _AlarmSearchDelegate(this.alarms);
+
+  @override
+  String get searchFieldLabel => 'Search alarms…';
+
+  @override
+  List<Widget> buildActions(BuildContext context) => [
+        if (query.isNotEmpty)
+          IconButton(
+            icon: const Icon(Icons.clear_rounded),
+            onPressed: () => query = '',
+          ),
+      ];
+
+  @override
+  Widget buildLeading(BuildContext context) => IconButton(
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => close(context, null),
+      );
+
+  @override
+  Widget buildResults(BuildContext context) => _buildList(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _buildList(context);
+
+  Widget _buildList(BuildContext context) {
+    final q = query.toLowerCase().trim();
+    final filtered = q.isEmpty
+        ? alarms
+        : alarms
+            .where((a) => a.label.toLowerCase().contains(q))
+            .toList();
+
+    if (filtered.isEmpty) {
+      return Center(
+        child: Text(
+          'No alarms match "$query"',
+          style: TextStyle(color: Colors.grey.shade500),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: filtered.length,
+      separatorBuilder: (context, i) => const Divider(height: 1, indent: 56),
+      itemBuilder: (_, i) {
+        final alarm = filtered[i];
+        return ListTile(
+          leading: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: alarm.isActive
+                  ? AppColors.primary.withValues(alpha: 0.15)
+                  : Colors.grey.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              Icons.location_on_rounded,
+              color: alarm.isActive ? AppColors.primary : Colors.grey,
+              size: 20,
+            ),
+          ),
+          title: Text(
+            alarm.label,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            '${alarm.stops.length} stop(s) · '
+            '${alarm.settings.defaultRadiusMeters.toInt()}m · '
+            '${alarm.isActive ? "Active" : "Inactive"}',
+            style: const TextStyle(fontSize: 12),
+          ),
+          onTap: () => close(context, alarm),
+        );
+      },
     );
   }
 }
@@ -294,6 +405,197 @@ class _AlarmCard extends StatelessWidget {
     );
   }
 }
+
+// ── Active alarm map card ─────────────────────────────────────────────────────
+
+class _ActiveAlarmCard extends StatelessWidget {
+  final Alarm alarm;
+  final VoidCallback onTap;
+
+  const _ActiveAlarmCard({required this.alarm, required this.onTap});
+
+  LatLng get _center {
+    final stops = alarm.stops;
+    if (stops.isEmpty) return const LatLng(-2.1894, -79.8891);
+    final avgLat =
+        stops.map((s) => s.lat).reduce((a, b) => a + b) / stops.length;
+    final avgLng =
+        stops.map((s) => s.lng).reduce((a, b) => a + b) / stops.length;
+    return LatLng(avgLat, avgLng);
+  }
+
+  double _radiusFor(AlarmStop s) {
+    if (alarm.settings.sameRadiusForAll) return alarm.settings.defaultRadiusMeters;
+    return s.radiusMeters ?? alarm.settings.defaultRadiusMeters;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          height: 200,
+          child: Stack(
+            children: [
+              // Map
+              FlutterMap(
+                options: MapOptions(
+                  initialCenter: _center,
+                  initialZoom: 13,
+                  interactionOptions: const InteractionOptions(
+                    flags: InteractiveFlag.none,
+                  ),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.example.geolocation_alarms',
+                  ),
+                  CircleLayer(
+                    circles: alarm.stops
+                        .map((s) => CircleMarker(
+                              point: LatLng(s.lat, s.lng),
+                              radius: _radiusFor(s),
+                              useRadiusInMeter: true,
+                              color: AppColors.primary.withValues(alpha: 0.15),
+                              borderColor:
+                                  AppColors.primary.withValues(alpha: 0.7),
+                              borderStrokeWidth: 2,
+                            ))
+                        .toList(),
+                  ),
+                  MarkerLayer(
+                    markers: alarm.stops
+                        .map((s) => Marker(
+                              point: LatLng(s.lat, s.lng),
+                              width: 32,
+                              height: 32,
+                              child: const Icon(
+                                Icons.location_pin,
+                                color: AppColors.primary,
+                                size: 32,
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ],
+              ),
+              // Bottom gradient + info
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.75),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              alarm.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            Text(
+                              '${alarm.stops.length} stop(s) · '
+                              '${alarm.settings.defaultRadiusMeters.toInt()}m radius',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.fullscreen_rounded,
+                                color: Colors.white, size: 14),
+                            SizedBox(width: 4),
+                            Text('View map',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 11)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── No active alarm placeholder ───────────────────────────────────────────────
+
+class _NoActiveAlarmCard extends StatelessWidget {
+  final VoidCallback onAdd;
+
+  const _NoActiveAlarmCard({required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onAdd,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppColors.cardDark,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.my_location_rounded,
+                    size: 14, color: AppColors.primary),
+                const SizedBox(width: 6),
+                Text('CURRENT LOCATION',
+                    style: AppTextStyles.sectionLabel),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text('No active alarm', style: AppTextStyles.locationName),
+            const SizedBox(height: 6),
+            Text('Tap to create a new alarm',
+                style: AppTextStyles.locationDetail),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
   final VoidCallback onAdd;

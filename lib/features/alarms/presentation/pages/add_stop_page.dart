@@ -1,7 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../domain/entities/alarm_stop.dart';
 import '../providers/edit_alarm_provider.dart';
@@ -19,66 +27,160 @@ class AddStopPage extends ConsumerStatefulWidget {
 }
 
 class _AddStopPageState extends ConsumerState<AddStopPage> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _latCtrl;
-  late final TextEditingController _lngCtrl;
+  final _mapController = MapController();
+  final _searchCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+
+  // Default: Guayaquil, Ecuador
+  LatLng _pinPosition = const LatLng(-2.1894, -79.8891);
   bool _loadingLocation = false;
+  bool _loadingSearch = false;
+  List<Map<String, dynamic>> _searchResults = [];
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     final s = widget.existingStop;
-    _nameCtrl = TextEditingController(text: s?.name ?? '');
-    _latCtrl = TextEditingController(
-        text: s != null ? s.lat.toStringAsFixed(6) : '');
-    _lngCtrl = TextEditingController(
-        text: s != null ? s.lng.toStringAsFixed(6) : '');
+    if (s != null) {
+      _pinPosition = LatLng(s.lat, s.lng);
+      _nameCtrl.text = s.name;
+    } else {
+      _tryGetCurrentLocation();
+    }
   }
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _nameCtrl.dispose();
-    _latCtrl.dispose();
-    _lngCtrl.dispose();
+    _debounce?.cancel();
     super.dispose();
   }
 
-  Future<void> _useCurrentLocation() async {
+  // ── Location ──────────────────────────────────────────────────────────────
+
+  Future<void> _tryGetCurrentLocation() async {
     setState(() => _loadingLocation = true);
     try {
       final pos = await Geolocator.getCurrentPosition(
         locationSettings:
             const LocationSettings(accuracy: LocationAccuracy.high),
       );
-      _latCtrl.text = pos.latitude.toStringAsFixed(6);
-      _lngCtrl.text = pos.longitude.toStringAsFixed(6);
-      if (_nameCtrl.text.isEmpty) {
-        _nameCtrl.text =
-            '${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)}';
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not get location: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-    } finally {
+      if (!mounted) return;
+      setState(() {
+        _pinPosition = LatLng(pos.latitude, pos.longitude);
+        _loadingLocation = false;
+      });
+      _mapController.move(_pinPosition, 15);
+      _reverseGeocode(_pinPosition);
+    } catch (_) {
       if (mounted) setState(() => _loadingLocation = false);
     }
   }
 
+  Future<void> _reverseGeocode(LatLng point) async {
+    try {
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse'
+        '?lat=${point.latitude}&lon=${point.longitude}&format=json',
+      );
+      final res = await http.get(uri, headers: {
+        'Accept-Language': 'es',
+        'User-Agent': 'GeoAlarm/1.0',
+      });
+      if (res.statusCode == 200 && mounted) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final address = data['address'] as Map<String, dynamic>?;
+        final short = address?['road'] as String? ??
+            address?['suburb'] as String? ??
+            address?['town'] as String? ??
+            (data['display_name'] as String? ?? '').split(',').first;
+        if (mounted && _nameCtrl.text.isEmpty) {
+          setState(() => _nameCtrl.text = short);
+        }
+      }
+    } catch (_) {}
+  }
+
+  // ── Search ────────────────────────────────────────────────────────────────
+
+  void _onSearchChanged(String query) {
+    _debounce?.cancel();
+    if (query.length < 3) {
+      setState(() => _searchResults = []);
+      return;
+    }
+    _debounce =
+        Timer(const Duration(milliseconds: 500), () => _search(query));
+  }
+
+  Future<void> _search(String query) async {
+    setState(() => _loadingSearch = true);
+    try {
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/search'
+        '?q=${Uri.encodeComponent(query)}&format=json&limit=5',
+      );
+      final res = await http.get(uri, headers: {
+        'Accept-Language': 'es',
+        'User-Agent': 'GeoAlarm/1.0',
+      });
+      if (res.statusCode == 200 && mounted) {
+        final list = jsonDecode(res.body) as List;
+        setState(() {
+          _searchResults = list.cast<Map<String, dynamic>>();
+          _loadingSearch = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingSearch = false);
+    }
+  }
+
+  void _selectSearchResult(Map<String, dynamic> result) {
+    final lat = double.parse(result['lat'] as String);
+    final lon = double.parse(result['lon'] as String);
+    final name =
+        (result['display_name'] as String? ?? '').split(',').first.trim();
+    setState(() {
+      _pinPosition = LatLng(lat, lon);
+      _searchResults = [];
+      _searchCtrl.clear();
+      _nameCtrl.text = name;
+    });
+    _mapController.move(_pinPosition, 15);
+  }
+
+  // ── Map tap ───────────────────────────────────────────────────────────────
+
+  void _onMapTap(TapPosition _, LatLng point) {
+    setState(() {
+      _pinPosition = point;
+      _nameCtrl.text = '';
+    });
+    _reverseGeocode(point);
+  }
+
+  // ── Save ──────────────────────────────────────────────────────────────────
+
   void _save() {
-    if (!_formKey.currentState!.validate()) return;
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a name for this stop'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
     final stop = AlarmStop(
       id: widget.existingStop?.id ?? _uuid.v4(),
-      name: _nameCtrl.text.trim(),
-      lat: double.parse(_latCtrl.text.trim()),
-      lng: double.parse(_lngCtrl.text.trim()),
+      name: name,
+      lat: _pinPosition.latitude,
+      lng: _pinPosition.longitude,
     );
 
     final notifier = ref.read(editAlarmProvider.notifier);
@@ -87,209 +189,246 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
     } else {
       notifier.addStop(stop);
     }
-
     Navigator.of(context).pop(true);
   }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         centerTitle: true,
         title: Text(
           widget.existingStop == null ? 'Add Stop' : 'Edit Stop',
-          style: const TextStyle(
-              fontWeight: FontWeight.w700, fontSize: 17, color: Colors.black),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.close_rounded, color: Colors.black),
+          icon: const Icon(Icons.close_rounded),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            // ── Use current location button ─────────────────────────────
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _loadingLocation ? null : _useCurrentLocation,
-                icon: _loadingLocation
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.my_location_rounded,
-                        color: AppColors.primary),
-                label: const Text('Use current location',
-                    style: TextStyle(
-                        color: AppColors.primary, fontWeight: FontWeight.w600)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.primary),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
+      body: Stack(
+        children: [
+          // ── Map ────────────────────────────────────────────────────────
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _pinPosition,
+              initialZoom: 14,
+              onTap: _onMapTap,
             ),
-
-            const SizedBox(height: 16),
-            const _Divider(label: 'or enter manually'),
-            const SizedBox(height: 16),
-
-            // ── Name field ──────────────────────────────────────────────
-            _InputCard(
-              child: TextFormField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Stop name / address',
-                  hintText: 'e.g. Central Station',
-                  border: InputBorder.none,
-                  prefixIcon: Icon(Icons.label_outline_rounded,
-                      color: AppColors.primary),
-                ),
-                validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Name is required' : null,
-                textInputAction: TextInputAction.next,
+            children: [
+              TileLayer(
+                urlTemplate:
+                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.geolocation_alarms',
               ),
-            ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _pinPosition,
+                    width: 40,
+                    height: 40,
+                    child: const Icon(
+                      Icons.location_pin,
+                      color: AppColors.primary,
+                      size: 40,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
 
-            const SizedBox(height: 12),
-
-            // ── Lat / Lng fields ─────────────────────────────────────────
-            Row(
+          // ── Search bar ─────────────────────────────────────────────────
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Column(
               children: [
-                Expanded(
-                  child: _InputCard(
-                    child: TextFormField(
-                      controller: _latCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true, signed: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Latitude',
-                        hintText: '-90 to 90',
-                        border: InputBorder.none,
-                        prefixIcon: Icon(Icons.north_rounded,
-                            color: AppColors.primary, size: 18),
+                Material(
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(12),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: _onSearchChanged,
+                    decoration: InputDecoration(
+                      hintText: 'Search location…',
+                      prefixIcon: const Icon(Icons.search_rounded,
+                          color: AppColors.primary),
+                      suffixIcon: _loadingSearch
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2),
+                              ),
+                            )
+                          : _searchCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear_rounded),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchResults = []);
+                                  },
+                                )
+                              : null,
+                      border: InputBorder.none,
+                      contentPadding:
+                          const EdgeInsets.symmetric(vertical: 14),
+                      filled: true,
+                      fillColor: Theme.of(context).cardColor,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
                       ),
-                      validator: (v) {
-                        final d = double.tryParse(v ?? '');
-                        if (d == null) return 'Invalid';
-                        if (d < -90 || d > 90) return 'Out of range';
-                        return null;
-                      },
-                      textInputAction: TextInputAction.next,
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _InputCard(
-                    child: TextFormField(
-                      controller: _lngCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true, signed: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Longitude',
-                        hintText: '-180 to 180',
-                        border: InputBorder.none,
-                        prefixIcon: Icon(Icons.east_rounded,
-                            color: AppColors.primary, size: 18),
-                      ),
-                      validator: (v) {
-                        final d = double.tryParse(v ?? '');
-                        if (d == null) return 'Invalid';
-                        if (d < -180 || d > 180) return 'Out of range';
-                        return null;
-                      },
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _save(),
+                if (_searchResults.isNotEmpty)
+                  Material(
+                    elevation: 4,
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(12)),
+                    child: Column(
+                      children: _searchResults.map((r) {
+                        final name = r['display_name'] as String? ?? '';
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.place_rounded,
+                              color: AppColors.primary, size: 18),
+                          title: Text(name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13)),
+                          onTap: () => _selectSearchResult(r),
+                        );
+                      }).toList(),
                     ),
                   ),
-                ),
               ],
             ),
+          ),
 
-            const SizedBox(height: 32),
+          // ── Current location button ────────────────────────────────────
+          Positioned(
+            right: 12,
+            bottom: 200,
+            child: FloatingActionButton.small(
+              heroTag: 'location_btn',
+              onPressed: _loadingLocation ? null : _tryGetCurrentLocation,
+              backgroundColor: Theme.of(context).cardColor,
+              foregroundColor: AppColors.primary,
+              elevation: 4,
+              child: _loadingLocation
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.my_location_rounded),
+            ),
+          ),
 
-            // ── Save button ─────────────────────────────────────────────
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton(
-                onPressed: _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                ),
-                child: Text(
-                  widget.existingStop == null ? 'Add Stop' : 'Save Stop',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w700),
-                ),
+          // ── Bottom panel ───────────────────────────────────────────────
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(
+                  16, 16, 16, kIsWeb ? 24 : MediaQuery.of(context).padding.bottom + 16),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 16,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Drag handle
+                  Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  // Coordinates
+                  Row(
+                    children: [
+                      const Icon(Icons.location_on_rounded,
+                          color: AppColors.primary, size: 14),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${_pinPosition.latitude.toStringAsFixed(5)}, '
+                        '${_pinPosition.longitude.toStringAsFixed(5)}',
+                        style: TextStyle(
+                            color: Colors.grey.shade500, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  // Name field
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: InputDecoration(
+                      hintText: 'Stop name',
+                      prefixIcon: const Icon(Icons.label_outline_rounded,
+                          color: AppColors.primary),
+                      filled: true,
+                      fillColor: Colors.grey.shade100,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Save button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _save,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(
+                        widget.existingStop == null
+                            ? 'Add Stop'
+                            : 'Save Stop',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Local widgets ─────────────────────────────────────────────────────────────
-
-class _InputCard extends StatelessWidget {
-  final Widget child;
-
-  const _InputCard({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2))
+          ),
         ],
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: child,
-    );
-  }
-}
-
-class _Divider extends StatelessWidget {
-  final String label;
-
-  const _Divider({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(child: Divider(color: Colors.grey.shade300)),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(label,
-              style: TextStyle(
-                  color: Colors.grey.shade500,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500)),
-        ),
-        Expanded(child: Divider(color: Colors.grey.shade300)),
-      ],
     );
   }
 }

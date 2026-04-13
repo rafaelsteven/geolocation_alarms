@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/alarm_audio_service.dart';
+import '../../domain/entities/alarm_settings.dart';
+import '../../domain/entities/alarm_stop.dart';
 import '../providers/alarm_providers.dart';
 import '../providers/edit_alarm_provider.dart';
 import '../widgets/one_time_repeat_toggle.dart';
@@ -25,17 +29,19 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
   @override
   void initState() {
     super.initState();
-    final notifier = ref.read(editAlarmProvider.notifier);
-    if (widget.existingAlarmId != null) {
-      final alarms = ref.read(alarmListProvider).value ?? [];
-      final existing =
-          alarms.firstWhere((a) => a.id == widget.existingAlarmId);
-      notifier.load(existing);
-      _labelCtrl = TextEditingController(text: existing.label);
-    } else {
-      notifier.reset();
-      _labelCtrl = TextEditingController();
-    }
+    _labelCtrl = TextEditingController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final notifier = ref.read(editAlarmProvider.notifier);
+      if (widget.existingAlarmId != null) {
+        final alarms = ref.read(alarmListProvider).value ?? [];
+        final existing =
+            alarms.firstWhere((a) => a.id == widget.existingAlarmId);
+        notifier.load(existing);
+        _labelCtrl.text = existing.label;
+      } else {
+        notifier.reset();
+      }
+    });
   }
 
   @override
@@ -93,10 +99,7 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
     final isNew = widget.existingAlarmId == null;
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         leading: TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel',
@@ -106,15 +109,14 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
         centerTitle: true,
         title: Text(
           isNew ? 'New Alarm' : 'Edit Alarm',
-          style: const TextStyle(
-              fontWeight: FontWeight.w700, fontSize: 17, color: Colors.black),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // ── Map placeholder ─────────────────────────────────────────────
-          _MapPlaceholder(stops: draft.stops),
+          // ── Stops map ───────────────────────────────────────────────────
+          _StopsMap(stops: draft.stops, settings: draft.settings),
           const SizedBox(height: 16),
 
           // ── Stops section ────────────────────────────────────────────────
@@ -366,32 +368,93 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
 
 // ── Local widgets ─────────────────────────────────────────────────────────────
 
-class _MapPlaceholder extends StatelessWidget {
-  final List stops;
+class _StopsMap extends StatelessWidget {
+  final List<AlarmStop> stops;
+  final AlarmSettings settings;
 
-  const _MapPlaceholder({required this.stops});
+  const _StopsMap({required this.stops, required this.settings});
+
+  LatLng get _center {
+    if (stops.isEmpty) return const LatLng(-2.1894, -79.8891);
+    final avgLat =
+        stops.map((s) => s.lat).reduce((a, b) => a + b) / stops.length;
+    final avgLng =
+        stops.map((s) => s.lng).reduce((a, b) => a + b) / stops.length;
+    return LatLng(avgLat, avgLng);
+  }
+
+  double _radiusFor(AlarmStop s) {
+    if (settings.sameRadiusForAll) return settings.defaultRadiusMeters;
+    return s.radiusMeters ?? settings.defaultRadiusMeters;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 180,
-      decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+    if (stops.isEmpty) {
+      return Container(
+        height: 180,
+        decoration: BoxDecoration(
+          color: Colors.grey.shade200,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.map_rounded, size: 48, color: Colors.grey.shade400),
+              const SizedBox(height: 8),
+              Text(
+                'Add stops to see them on the map',
+                style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        height: 180,
+        child: FlutterMap(
+          options: MapOptions(
+            initialCenter: _center,
+            initialZoom: 13,
+            interactionOptions: const InteractionOptions(
+              flags: InteractiveFlag.none,
+            ),
+          ),
           children: [
-            Icon(Icons.map_rounded,
-                size: 48, color: Colors.grey.shade400),
-            const SizedBox(height: 8),
-            Text(
-              stops.isEmpty
-                  ? 'Add stops to see them on the map'
-                  : '${stops.length} stop(s) added',
-              style:
-                  TextStyle(color: Colors.grey.shade500, fontSize: 13),
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.example.geolocation_alarms',
+            ),
+            CircleLayer(
+              circles: stops
+                  .map((s) => CircleMarker(
+                        point: LatLng(s.lat, s.lng),
+                        radius: _radiusFor(s),
+                        useRadiusInMeter: true,
+                        color: AppColors.primary.withValues(alpha: 0.15),
+                        borderColor: AppColors.primary.withValues(alpha: 0.7),
+                        borderStrokeWidth: 2,
+                      ))
+                  .toList(),
+            ),
+            MarkerLayer(
+              markers: stops
+                  .map((s) => Marker(
+                        point: LatLng(s.lat, s.lng),
+                        width: 32,
+                        height: 32,
+                        child: const Icon(
+                          Icons.location_pin,
+                          color: AppColors.primary,
+                          size: 32,
+                        ),
+                      ))
+                  .toList(),
             ),
           ],
         ),
@@ -409,7 +472,7 @@ class _SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(

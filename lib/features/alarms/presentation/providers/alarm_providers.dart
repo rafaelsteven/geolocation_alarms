@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/background_alarm_service.dart';
 import '../../data/repositories/alarm_repository_impl.dart';
@@ -38,18 +39,28 @@ class AlarmListNotifier extends AsyncNotifier<List<Alarm>> {
 
   Future<void> delete(String id) async {
     await ref.read(alarmRepositoryProvider).delete(id);
+    await _syncBackgroundService(); // stop service if deleted alarm was the active one
     await refresh();
   }
 
-  /// Toggle active state and start/stop background service accordingly.
+  /// Toggle active state. Only one alarm can be active at a time.
   Future<void> toggleActive(String id) async {
     final alarms = state.value ?? [];
     final alarm = alarms.firstWhere((a) => a.id == id);
-    final updated = alarm.copyWith(isActive: !alarm.isActive);
-    await ref.read(alarmRepositoryProvider).save(updated);
+    final isActivating = !alarm.isActive;
 
+    // Deactivate all other alarms when activating one
+    if (isActivating) {
+      for (final a in alarms) {
+        if (a.id != id && a.isActive) {
+          await ref.read(alarmRepositoryProvider).save(a.copyWith(isActive: false));
+        }
+      }
+    }
+
+    final updated = alarm.copyWith(isActive: isActivating);
     // Reset triggered stops when re-activating
-    final withResetStops = updated.isActive
+    final withResetStops = isActivating
         ? updated.copyWith(
             stops: updated.stops
                 .map((s) => s.copyWith(isTriggered: false))
@@ -73,6 +84,7 @@ class AlarmListNotifier extends AsyncNotifier<List<Alarm>> {
   }
 
   Future<void> _syncBackgroundService() async {
+    if (kIsWeb) return;
     final alarms = await ref.read(alarmRepositoryProvider).getAll();
     final hasActive = alarms.any((a) => a.isActive);
     if (hasActive) {
@@ -83,6 +95,7 @@ class AlarmListNotifier extends AsyncNotifier<List<Alarm>> {
   }
 
   void _listenToBackgroundTriggers() {
+    if (kIsWeb) return;
     BackgroundAlarmService.instance.alarmTriggeredStream.listen((data) {
       if (data == null) return;
       // Refresh list so UI reflects the triggered stop
@@ -101,6 +114,7 @@ final alarmListProvider =
 
 /// Emits the latest alarm-triggered event from the background service.
 final alarmTriggeredProvider = StreamProvider<Map<String, dynamic>>((ref) {
+  if (kIsWeb) return const Stream.empty();
   return BackgroundAlarmService.instance.alarmTriggeredStream
       .where((d) => d != null)
       .map((d) => d!);

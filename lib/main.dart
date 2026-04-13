@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'app/app.dart';
@@ -28,8 +29,10 @@ void main() async {
 
   // ── Other services ──────────────────────────────────────────────
   await PreferencesService.instance.init();
-  await NotificationService.instance.init();
-  await BackgroundAlarmService.instance.configure();
+  if (!kIsWeb) {
+    await NotificationService.instance.init();
+    await BackgroundAlarmService.instance.configure();
+  }
 
   runApp(GeoAlarmApp(initialPage: _resolveInitialPage()));
 }

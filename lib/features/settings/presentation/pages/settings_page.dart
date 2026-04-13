@@ -1,0 +1,570 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/providers/app_settings_provider.dart';
+import '../../../../core/services/alarm_audio_service.dart';
+
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text(
+          'Settings',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        children: [
+          // ── PREFERENCES ─────────────────────────────────────────────────
+          _SectionHeader(label: _t(settings.locale, 'PREFERENCES', 'PREFERENCIAS')),
+          _SettingsCard(children: [
+            _SettingRow(
+              icon: Icons.volume_up_rounded,
+              iconBg: const Color(0xFFDCEAFE),
+              iconColor: AppColors.primary,
+              label: _t(settings.locale, 'Default Sound', 'Sonido predeterminado'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    settings.defaultSound ?? _t(settings.locale, 'Default', 'Por defecto'),
+                    style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 14),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: Color(0xFFC7C7CC), size: 20),
+                ],
+              ),
+              onTap: () => _showSoundPicker(context, ref, settings),
+            ),
+            _Divider(),
+            _SettingRow(
+              icon: Icons.vibration_rounded,
+              iconBg: const Color(0xFFEDE9FE),
+              iconColor: const Color(0xFF7C3AED),
+              label: _t(settings.locale, 'Vibration', 'Vibración'),
+              trailing: Switch(
+                value: settings.vibration,
+                onChanged: notifier.setVibration,
+                activeThumbColor: Colors.white,
+                activeTrackColor: AppColors.primary,
+              ),
+            ),
+            _Divider(),
+            _SettingRow(
+              icon: Icons.speaker_rounded,
+              iconBg: const Color(0xFFFEF3C7),
+              iconColor: const Color(0xFFD97706),
+              label: _t(settings.locale, 'High Volume', 'Volumen alto'),
+              trailing: Switch(
+                value: settings.highVolume,
+                onChanged: notifier.setHighVolume,
+                activeThumbColor: Colors.white,
+                activeTrackColor: AppColors.primary,
+              ),
+            ),
+            _Divider(),
+            _SettingRow(
+              icon: Icons.lock_open_rounded,
+              iconBg: const Color(0xFFFFEDD5),
+              iconColor: const Color(0xFFEA580C),
+              label: _t(settings.locale, 'Show on Lock Screen',
+                  'Mostrar en pantalla de bloqueo'),
+              trailing: Switch(
+                value: settings.lockScreenEnabled,
+                onChanged: notifier.setLockScreenEnabled,
+                activeThumbColor: Colors.white,
+                activeTrackColor: AppColors.primary,
+              ),
+            ),
+          ]),
+
+          const SizedBox(height: 24),
+
+          // ── APPEARANCE ──────────────────────────────────────────────────
+          _SectionHeader(label: _t(settings.locale, 'APPEARANCE', 'APARIENCIA')),
+          _SettingsCard(children: [
+            _SettingRow(
+              icon: Icons.language_rounded,
+              iconBg: const Color(0xFFDCFCE7),
+              iconColor: const Color(0xFF16A34A),
+              label: _t(settings.locale, 'Language', 'Idioma'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    settings.locale.languageCode == 'es'
+                        ? 'Español'
+                        : 'English',
+                    style: const TextStyle(
+                        color: Color(0xFF8E8E93), fontSize: 14),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: Color(0xFFC7C7CC), size: 20),
+                ],
+              ),
+              onTap: () => _showLanguagePicker(context, ref, settings),
+            ),
+            _Divider(),
+            // Theme selector
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5E7EB),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.palette_rounded,
+                        color: Color(0xFF6B7280), size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    _t(settings.locale, 'Theme', 'Tema'),
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                  const Spacer(),
+                  _ThemeSegment(
+                    current: settings.themeMode,
+                    locale: settings.locale,
+                    onChanged: notifier.setThemeMode,
+                  ),
+                ],
+              ),
+            ),
+          ]),
+
+          const SizedBox(height: 24),
+
+          // ── SUPPORT ─────────────────────────────────────────────────────
+          _SectionHeader(label: _t(settings.locale, 'SUPPORT', 'SOPORTE')),
+          _SettingsCard(children: [
+            _SettingRow(
+              icon: Icons.help_outline_rounded,
+              iconBg: const Color(0xFFDCEAFE),
+              iconColor: AppColors.primary,
+              label: 'FAQ',
+              trailing: const Icon(Icons.open_in_new_rounded,
+                  color: Color(0xFFC7C7CC), size: 18),
+              onTap: () => _showFaqDialog(context, settings.locale),
+            ),
+            _Divider(),
+            _SettingRow(
+              icon: Icons.mail_outline_rounded,
+              iconBg: const Color(0xFFDCFCE7),
+              iconColor: const Color(0xFF16A34A),
+              label: _t(settings.locale, 'Contact Us', 'Contáctanos'),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: Color(0xFFC7C7CC), size: 20),
+              onTap: () => _showContactDialog(context, settings.locale),
+            ),
+          ]),
+
+          const SizedBox(height: 40),
+
+          // Version
+          Center(
+            child: Text(
+              'GeoAlarm v1.0.0',
+              style: TextStyle(
+                  color: Colors.grey.shade400,
+                  fontSize: 12),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  String _t(Locale locale, String en, String es) =>
+      locale.languageCode == 'es' ? es : en;
+
+  void _showSoundPicker(
+      BuildContext context, WidgetRef ref, AppSettings settings) {
+    final notifier = ref.read(appSettingsProvider.notifier);
+    final options = [null, ...AlarmAudioService.sounds];
+    final locale = settings.locale;
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 8),
+            ...options.map((s) {
+              final label = s ?? _t(locale, 'Default', 'Por defecto');
+              final isSelected = settings.defaultSound == s;
+              return ListTile(
+                leading: Icon(Icons.music_note_rounded,
+                    color: isSelected
+                        ? AppColors.primary
+                        : Colors.grey.shade500),
+                title: Text(label,
+                    style: TextStyle(
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w400)),
+                trailing: isSelected
+                    ? const Icon(Icons.check_rounded,
+                        color: AppColors.primary)
+                    : null,
+                onTap: () {
+                  notifier.setDefaultSound(s);
+                  Navigator.pop(context);
+                },
+              );
+            }),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showLanguagePicker(
+      BuildContext context, WidgetRef ref, AppSettings settings) {
+    final notifier = ref.read(appSettingsProvider.notifier);
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 8),
+            for (final entry in [
+              (const Locale('en'), '🇺🇸  English'),
+              (const Locale('es'), '🇪🇸  Español'),
+            ]) ...[
+              ListTile(
+                title: Text(entry.$2,
+                    style: TextStyle(
+                        fontWeight:
+                            settings.locale.languageCode == entry.$1.languageCode
+                                ? FontWeight.w700
+                                : FontWeight.w400)),
+                trailing:
+                    settings.locale.languageCode == entry.$1.languageCode
+                        ? const Icon(Icons.check_rounded,
+                            color: AppColors.primary)
+                        : null,
+                onTap: () {
+                  notifier.setLocale(entry.$1);
+                  Navigator.pop(context);
+                },
+              ),
+            ],
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showFaqDialog(BuildContext context, Locale locale) {
+    final isEs = locale.languageCode == 'es';
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('FAQ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _FaqItem(
+              q: isEs
+                  ? '¿Cómo funciona GeoAlarm?'
+                  : 'How does GeoAlarm work?',
+              a: isEs
+                  ? 'GeoAlarm monitorea tu ubicación GPS y suena cuando te acercas a una parada configurada.'
+                  : 'GeoAlarm monitors your GPS location and triggers when you approach a configured stop.',
+            ),
+            const SizedBox(height: 12),
+            _FaqItem(
+              q: isEs
+                  ? '¿Necesito internet?'
+                  : 'Do I need internet?',
+              a: isEs
+                  ? 'Solo para cargar el mapa. La detección de geofence funciona sin internet.'
+                  : 'Only for loading the map. Geofence detection works offline.',
+            ),
+            const SizedBox(height: 12),
+            _FaqItem(
+              q: isEs
+                  ? '¿Por qué no suena la alarma?'
+                  : 'Why doesn\'t the alarm sound?',
+              a: isEs
+                  ? 'Asegúrate de que la ubicación esté en "Siempre" y que la batería no esté en modo ahorro.'
+                  : 'Make sure location is set to "Always" and battery optimization is off.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(isEs ? 'Cerrar' : 'Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showContactDialog(BuildContext context, Locale locale) {
+    final isEs = locale.languageCode == 'es';
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(isEs ? 'Contáctanos' : 'Contact Us'),
+        content: Text(
+          isEs
+              ? 'Para soporte o comentarios escríbenos a:\nsupport@geoalarm.app'
+              : 'For support or feedback, reach us at:\nsupport@geoalarm.app',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(isEs ? 'Cerrar' : 'Close'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Local widgets ─────────────────────────────────────────────────────────────
+
+class _SectionHeader extends StatelessWidget {
+  final String label;
+  const _SectionHeader({required this.label});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.grey.shade400
+                : Colors.grey.shade500,
+            letterSpacing: 0.8,
+          ),
+        ),
+      );
+}
+
+class _SettingsCard extends StatelessWidget {
+  final List<Widget> children;
+  const _SettingsCard({required this.children});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(children: children),
+      );
+}
+
+class _SettingRow extends StatelessWidget {
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final String label;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  const _SettingRow({
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.label,
+    required this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: iconColor, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w500)),
+              ),
+              trailing,
+            ],
+          ),
+        ),
+      );
+}
+
+class _Divider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.only(left: 62),
+        child: Divider(height: 1, color: Color(0xFFF2F2F7)),
+      );
+}
+
+class _ThemeSegment extends StatelessWidget {
+  final ThemeMode current;
+  final Locale locale;
+  final ValueChanged<ThemeMode> onChanged;
+
+  const _ThemeSegment({
+    required this.current,
+    required this.locale,
+    required this.onChanged,
+  });
+
+  String _label(ThemeMode m) {
+    final isEs = locale.languageCode == 'es';
+    switch (m) {
+      case ThemeMode.light:
+        return isEs ? 'Claro' : 'Light';
+      case ThemeMode.dark:
+        return isEs ? 'Oscuro' : 'Dark';
+      case ThemeMode.system:
+        return isEs ? 'Auto' : 'System';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFE5E7EB),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.all(2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final mode in ThemeMode.values)
+            GestureDetector(
+              onTap: () => onChanged(mode),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: current == mode
+                      ? (isDark ? const Color(0xFF636366) : Colors.white)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                  boxShadow: current == mode
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 4,
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  _label(mode),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: current == mode
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                    color: current == mode
+                        ? (isDark ? Colors.white : Colors.black87)
+                        : Colors.grey.shade500,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FaqItem extends StatelessWidget {
+  final String q;
+  final String a;
+  const _FaqItem({required this.q, required this.a});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(q,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700, fontSize: 13)),
+          const SizedBox(height: 4),
+          Text(a,
+              style: TextStyle(
+                  color: Colors.grey.shade600, fontSize: 13)),
+        ],
+      );
+}

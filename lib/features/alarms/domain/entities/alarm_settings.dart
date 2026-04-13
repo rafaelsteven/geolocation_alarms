@@ -36,7 +36,7 @@ class AlarmSettings {
     this.isOneTime = true,
     this.triggerConsecutiveReadings = 2,
     this.locationIntervalSeconds = 15,
-    this.snoozeDurationSeconds = 120,
+    this.snoozeDurationSeconds = 60,
   });
 
   AlarmSettings copyWith({
