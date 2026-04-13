@@ -27,8 +27,8 @@ class BackgroundAlarmService {
         autoStart: false,
         isForegroundMode: true,
         notificationChannelId: 'geo_alarm_bg_channel',
-        initialNotificationTitle: 'GeoAlarm Active',
-        initialNotificationContent: 'Monitoring your location…',
+        initialNotificationTitle: 'GeoAlarm activo',
+        initialNotificationContent: 'Monitoreando tu ubicación…',
         foregroundServiceNotificationId: 888,
         foregroundServiceTypes: [AndroidForegroundType.location],
       ),
@@ -41,8 +41,13 @@ class BackgroundAlarmService {
   }
 
   Future<void> start() async {
-    final running = await _service.isRunning();
-    if (!running) await _service.startService();
+    try {
+      final running = await _service.isRunning();
+      if (!running) await _service.startService();
+    } catch (e) {
+      // Log but don't crash the app if the service fails to start
+      debugPrint('[BackgroundAlarmService] start failed: $e');
+    }
     // Flag for BootReceiver
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('has_active_alarms', true);
@@ -114,7 +119,7 @@ void _onStart(ServiceInstance service) async {
   });
 
   // ── Location polling timer ───────────────────────────────────────────────
-  Timer.periodic(const Duration(seconds: 15), (_) async {
+  Timer.periodic(const Duration(seconds: 5), (_) async {
     try {
       // Keep alive on Android
       if (service is AndroidServiceInstance) {
@@ -173,14 +178,47 @@ void _onStart(ServiceInstance service) async {
         }
       }
 
-      // Update notification with active count
-      final pendingCount = activeAlarms
-          .expand((a) => a.pendingStops)
-          .length;
+      // Find nearest pending stop and compute remaining distance
+      double? nearestRemaining;
+      String? nearestName;
+      for (final alarm in activeAlarms) {
+        for (final stop in alarm.pendingStops) {
+          final d = DistanceUtils.distanceInMeters(
+            pos.latitude, pos.longitude, stop.lat, stop.lng,
+          );
+          final radius = alarm.settings.sameRadiusForAll
+              ? alarm.settings.defaultRadiusMeters
+              : (stop.radiusMeters ?? alarm.settings.defaultRadiusMeters);
+          final remaining = (d - radius).clamp(0.0, double.infinity);
+          if (nearestRemaining == null || remaining < nearestRemaining) {
+            nearestRemaining = remaining;
+            nearestName = stop.name;
+          }
+        }
+      }
+
+      String notifContent;
+      if (nearestRemaining != null && nearestName != null) {
+        if (nearestRemaining < 30) {
+          notifContent = '¡Llegando a $nearestName!';
+        } else if (nearestRemaining >= 1000) {
+          notifContent =
+              '${(nearestRemaining / 1000).toStringAsFixed(1)} km para $nearestName';
+        } else {
+          notifContent = '${nearestRemaining.toInt()} m para $nearestName';
+        }
+      } else {
+        final pendingCount =
+            activeAlarms.expand((a) => a.pendingStops).length;
+        notifContent = pendingCount == 1
+            ? 'Vigilando 1 parada…'
+            : 'Vigilando $pendingCount paradas…';
+      }
+
       if (service is AndroidServiceInstance) {
         await service.setForegroundNotificationInfo(
-          title: 'GeoAlarm Active',
-          content: 'Watching $pendingCount stop(s)…',
+          title: 'GeoAlarm activo',
+          content: notifContent,
         );
       }
     } catch (_) {

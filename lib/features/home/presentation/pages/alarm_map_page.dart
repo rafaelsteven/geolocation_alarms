@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/app_colors.dart';
@@ -20,9 +21,34 @@ class AlarmMapPage extends StatefulWidget {
 class _AlarmMapPageState extends State<AlarmMapPage> {
   final _mapController = MapController();
   String? _selectedStopId;
+  LatLng? _currentPos;
 
-  // Accent color for the selected stop
   static const _selectedColor = Color(0xFFFF6B35);
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchLocation();
+  }
+
+  Future<void> _fetchLocation() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      if (mounted) {
+        setState(() => _currentPos = LatLng(pos.latitude, pos.longitude));
+      }
+    } catch (_) {}
+  }
 
   LatLng get _center {
     final stops = widget.alarm.stops;
@@ -107,6 +133,31 @@ class _AlarmMapPageState extends State<AlarmMapPage> {
                   );
                 }).toList(),
               ),
+              // Current location blue dot
+              if (_currentPos != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: _currentPos!,
+                      width: 20,
+                      height: 20,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.blue,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.blue.withValues(alpha: 0.4),
+                              blurRadius: 8,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               // Markers — selected pin uses accent color and is slightly bigger
               MarkerLayer(
                 markers: widget.alarm.stops.map((s) {

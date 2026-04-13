@@ -1,13 +1,14 @@
 {
-    "name": "geolocation_alarms",
-    "short_name": "geolocation_alarms",
+    "name": "GeoAlarm — Location-Based Alarm",
+    "short_name": "GeoAlarm",
+    "description": "Set geofence alarms for bus and train stops. Get alerted when you're almost there.",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0A0A1A",
+    "theme_color": "#0066FF",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "categories": ["navigation", "travel", "utilities"],
     "icons": [
         {
             "src": "icons/Icon-192.png",

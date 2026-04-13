@@ -13,6 +13,11 @@ import '../widgets/radius_slider_widget.dart';
 import '../widgets/stop_tile_widget.dart';
 import 'add_stop_page.dart';
 
+String _t(BuildContext context, String en, String es) {
+  final lang = Localizations.localeOf(context).languageCode;
+  return lang == 'es' ? es : en;
+}
+
 class EditAlarmPage extends ConsumerStatefulWidget {
   /// Null = create new alarm; non-null = edit existing.
   final String? existingAlarmId;
@@ -56,11 +61,13 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
     final draft = ref.read(editAlarmProvider);
 
     if (draft.label.isEmpty) {
-      _showError('Please enter a label for the alarm.');
+      _showError(context, 'Please enter a label for the alarm.',
+          'Por favor ingresa un nombre para la alarma.');
       return;
     }
     if (draft.stops.isEmpty) {
-      _showError('Add at least one destination stop.');
+      _showError(context, 'Add at least one destination stop.',
+          'Agrega al menos una parada de destino.');
       return;
     }
 
@@ -69,16 +76,16 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
       await ref.read(alarmListProvider.notifier).add(draft.toAlarm());
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
-      _showError('Error saving alarm: $e');
+      if (mounted) _showError(context, 'Error saving alarm: $e', 'Error al guardar: $e');
     } finally {
       notifier.setSaving(false);
     }
   }
 
-  void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
+  void _showError(BuildContext ctx, String en, String es) {
+    ScaffoldMessenger.of(ctx).showSnackBar(
       SnackBar(
-        content: Text(msg),
+        content: Text(_t(ctx, en, es)),
         backgroundColor: AppColors.error,
         behavior: SnackBarBehavior.floating,
       ),
@@ -102,13 +109,15 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
       appBar: AppBar(
         leading: TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel',
-              style: TextStyle(color: AppColors.primary, fontSize: 15)),
+          child: Text(_t(context, 'Cancel', 'Cancelar'),
+              style: const TextStyle(color: AppColors.primary, fontSize: 15)),
         ),
         leadingWidth: 80,
         centerTitle: true,
         title: Text(
-          isNew ? 'New Alarm' : 'Edit Alarm',
+          isNew
+              ? _t(context, 'New Alarm', 'Nueva Alarma')
+              : _t(context, 'Edit Alarm', 'Editar Alarma'),
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
         ),
       ),
@@ -127,9 +136,9 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'DESTINATIONS',
-                      style: TextStyle(
+                    Text(
+                      _t(context, 'DESTINATIONS', 'DESTINOS'),
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primary,
@@ -145,8 +154,8 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                         activeThumbColor: AppColors.primary,
                       ),
                     if (draft.stops.length > 1)
-                      const Text('Same radius',
-                          style: TextStyle(
+                      Text(_t(context, 'Same radius', 'Mismo radio'),
+                          style: const TextStyle(
                               fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 ),
@@ -156,7 +165,8 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Center(
                       child: Text(
-                        'No stops yet. Tap + to add one.',
+                        _t(context, 'No stops yet. Tap + to add one.',
+                            'Sin paradas. Toca + para agregar.'),
                         style: TextStyle(
                             color: Colors.grey.shade500, fontSize: 13),
                       ),
@@ -185,8 +195,8 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                   onPressed: _addStop,
                   icon: const Icon(Icons.add_circle_outline_rounded,
                       color: AppColors.primary, size: 18),
-                  label: const Text('Add stop',
-                      style: TextStyle(
+                  label: Text(_t(context, 'Add stop', 'Agregar parada'),
+                      style: const TextStyle(
                           color: AppColors.primary,
                           fontWeight: FontWeight.w600)),
                 ),
@@ -227,14 +237,15 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                   icon: Icons.label_outline_rounded,
                   iconColor: AppColors.primary,
                   iconBg: AppColors.primaryLight,
-                  label: 'Label',
+                  label: _t(context, 'Label', 'Nombre'),
                   trailing: Expanded(
                     child: TextField(
                       controller: _labelCtrl,
                       textAlign: TextAlign.right,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         border: InputBorder.none,
-                        hintText: 'e.g. Arriving at Work',
+                        hintText: _t(context, 'e.g. Arriving at Work',
+                            'Ej. Llegando al trabajo'),
                         hintStyle:
                             TextStyle(color: AppColors.textMuted, fontSize: 14),
                       ),
@@ -249,12 +260,12 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                   icon: Icons.music_note_rounded,
                   iconColor: const Color(0xFFF59E0B),
                   iconBg: const Color(0xFFFEF3C7),
-                  label: 'Sound',
+                  label: _t(context, 'Sound', 'Sonido'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        settings.sound ?? 'Default',
+                        settings.sound ?? _t(context, 'Default', 'Por defecto'),
                         style: const TextStyle(
                             color: AppColors.textSecondary, fontSize: 14),
                       ),
@@ -272,7 +283,7 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                   icon: Icons.vibration_rounded,
                   iconColor: const Color(0xFF7C3AED),
                   iconBg: const Color(0xFFF3E8FF),
-                  label: 'Vibration',
+                  label: _t(context, 'Vibration', 'Vibración'),
                   trailing: Switch(
                     value: settings.vibration,
                     onChanged: (v) =>
@@ -301,7 +312,9 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                     )
                   : const Icon(Icons.save_rounded, size: 20),
               label: Text(
-                isNew ? 'Create Alarm' : 'Save Changes',
+                isNew
+                    ? _t(context, 'Create Alarm', 'Crear Alarma')
+                    : _t(context, 'Save Changes', 'Guardar Cambios'),
                 style: const TextStyle(
                     fontSize: 16, fontWeight: FontWeight.w700),
               ),
@@ -321,12 +334,13 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
   }
 
   void _showSoundPicker(BuildContext context, String? current) {
+    final defaultLabel = _t(context, 'Default', 'Por defecto');
+    final options = [defaultLabel, ...AlarmAudioService.sounds];
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
-        final options = ['Default', ...AlarmAudioService.sounds];
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -340,7 +354,7 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                       borderRadius: BorderRadius.circular(2))),
               const SizedBox(height: 12),
               ...options.map((name) {
-                final isSelected = (current ?? 'Default') == name;
+                final isSelected = (current ?? defaultLabel) == name;
                 return ListTile(
                   title: Text(name,
                       style: TextStyle(
@@ -352,7 +366,7 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                       : null,
                   onTap: () {
                     ref.read(editAlarmProvider.notifier).setSound(
-                        name == 'Default' ? null : name);
+                        name == defaultLabel ? null : name);
                     Navigator.pop(context);
                   },
                 );
@@ -403,10 +417,11 @@ class _StopsMap extends StatelessWidget {
             children: [
               Icon(Icons.map_rounded, size: 48, color: Colors.grey.shade400),
               const SizedBox(height: 8),
-              Text(
-                'Add stops to see them on the map',
+              Builder(builder: (ctx) => Text(
+                _t(ctx, 'Add stops to see them on the map',
+                    'Agrega paradas para verlas en el mapa'),
                 style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-              ),
+              )),
             ],
           ),
         ),

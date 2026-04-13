@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/app_colors.dart';
@@ -47,6 +48,7 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
   int _snoozeSecs = 60;
   DateTime _now = DateTime.now();
   bool _lockScreenEnabled = false;
+  LatLng? _currentPos;
 
   Alarm? _alarm;
   AlarmStop? _stop;
@@ -100,6 +102,17 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
 
     if (mounted) setState(() {});
     _startAlarm();
+    _fetchLocation();
+  }
+
+  Future<void> _fetchLocation() async {
+    if (kIsWeb) return;
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      if (mounted) setState(() => _currentPos = LatLng(pos.latitude, pos.longitude));
+    } catch (_) {}
   }
 
   Future<void> _startAlarm() async {
@@ -452,15 +465,45 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                               userAgentPackageName:
                                   'com.example.geolocation_alarms',
                             ),
+                            MarkerLayer(
+                              markers: [
+                                // Destination pin
+                                Marker(
+                                  point: stopPos,
+                                  width: 32,
+                                  height: 32,
+                                  child: const Icon(
+                                    Icons.location_pin,
+                                    color: AppColors.primary,
+                                    size: 32,
+                                  ),
+                                ),
+                                // Current location blue dot
+                                if (_currentPos != null)
+                                  Marker(
+                                    point: _currentPos!,
+                                    width: 18,
+                                    height: 18,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.blue,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: Colors.white, width: 2.5),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.blue
+                                                .withValues(alpha: 0.4),
+                                            blurRadius: 6,
+                                            spreadRadius: 2,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ],
-                        ),
-                        // Center pin
-                        const Center(
-                          child: Icon(
-                            Icons.location_pin,
-                            color: AppColors.primary,
-                            size: 32,
-                          ),
                         ),
                         // Dark border overlay
                         Container(

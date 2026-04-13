@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/utils/distance_utils.dart';
 import '../../../alarms/domain/entities/alarm.dart';
 import '../../../alarms/domain/entities/alarm_stop.dart';
 import '../../../alarms/presentation/pages/alarm_ringing_page.dart';
@@ -11,6 +14,68 @@ import '../../../alarms/presentation/pages/edit_alarm_page.dart';
 import '../../../alarms/presentation/providers/alarm_providers.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import 'alarm_map_page.dart';
+
+// Provider that streams the distance (in meters) to the nearest pending stop
+// of the currently active alarm. Emits null when location is unavailable.
+final _nearestStopDistanceProvider =
+    StreamProvider.family<_StopDistance?, Alarm>((ref, alarm) async* {
+  yield null;
+
+  // Ensure location permission
+  var permission = await Geolocator.checkPermission();
+  if (permission == LocationPermission.deniedForever) { return; }
+  if (permission == LocationPermission.denied) {
+    permission = await Geolocator.requestPermission();
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) return;
+  }
+
+  _StopDistance? calcNearest(Position pos) {
+    final pending = alarm.pendingStops;
+    if (pending.isEmpty) return null;
+    _StopDistance? best;
+    for (final stop in pending) {
+      final d = DistanceUtils.distanceInMeters(
+          pos.latitude, pos.longitude, stop.lat, stop.lng);
+      if (best == null || d < best.distanceM) {
+        best = _StopDistance(stop: stop, distanceM: d);
+      }
+    }
+    return best;
+  }
+
+  // 1) Last known position — instant, no GPS wait
+  try {
+    final last = await Geolocator.getLastKnownPosition();
+    if (last != null) yield calcNearest(last);
+  } catch (_) {}
+
+  // 2) Fresh fix with short timeout — gets real position quickly
+  try {
+    final current = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium,
+      ),
+    ).timeout(const Duration(seconds: 8));
+    yield calcNearest(current);
+  } catch (_) {}
+
+  // 3) Keep updating as user moves
+  await for (final pos in Geolocator.getPositionStream(
+    locationSettings: const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 15,
+    ),
+  )) {
+    yield calcNearest(pos);
+  }
+});
+
+class _StopDistance {
+  final AlarmStop stop;
+  final double distanceM;
+  const _StopDistance({required this.stop, required this.distanceM});
+}
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -24,10 +89,28 @@ class _HomePageState extends ConsumerState<HomePage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensurePermissions();
       ref.listenManual(alarmTriggeredProvider, (_, next) {
         next.whenData((data) => _showRingingPage(data));
       });
     });
+  }
+
+  Future<void> _ensurePermissions() async {
+    // Request all permissions needed: location (foreground + background) + notifications
+    final statuses = await [
+      Permission.locationWhenInUse,
+      Permission.notification,
+    ].request();
+
+    // Only ask background location if foreground was granted
+    final fgGranted = statuses[Permission.locationWhenInUse]?.isGranted ?? false;
+    if (fgGranted) {
+      final bg = await Permission.locationAlways.status;
+      if (!bg.isGranted) {
+        await Permission.locationAlways.request();
+      }
+    }
   }
 
   void _showRingingPage(Map<String, dynamic> data) {
@@ -408,7 +491,7 @@ class _AlarmCard extends StatelessWidget {
 
 // ── Active alarm map card ─────────────────────────────────────────────────────
 
-class _ActiveAlarmCard extends StatelessWidget {
+class _ActiveAlarmCard extends ConsumerWidget {
   final Alarm alarm;
   final VoidCallback onTap;
 
@@ -424,13 +507,26 @@ class _ActiveAlarmCard extends StatelessWidget {
     return LatLng(avgLat, avgLng);
   }
 
+  String _distanceLabel(_StopDistance nd) {
+    final remaining = (nd.distanceM - _radiusFor(nd.stop)).clamp(0, double.infinity);
+    if (remaining < 50) return 'Llegando a ${nd.stop.name}';
+    if (remaining >= 1000) {
+      return '${(remaining / 1000).toStringAsFixed(1)} km para ${nd.stop.name}';
+    }
+    return '${remaining.toInt()} m para ${nd.stop.name}';
+  }
+
   double _radiusFor(AlarmStop s) {
     if (alarm.settings.sameRadiusForAll) return alarm.settings.defaultRadiusMeters;
     return s.radiusMeters ?? alarm.settings.defaultRadiusMeters;
   }
 
   @override
-  Widget build(BuildContext context) {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final distAsync = ref.watch(_nearestStopDistanceProvider(alarm));
+    final nearest = distAsync.valueOrNull;
+
     return GestureDetector(
       onTap: onTap,
       child: ClipRRect(
@@ -514,12 +610,28 @@ class _ActiveAlarmCard extends StatelessWidget {
                                 fontSize: 15,
                               ),
                             ),
-                            Text(
-                              '${alarm.stops.length} stop(s) · '
-                              '${alarm.settings.defaultRadiusMeters.toInt()}m radius',
-                              style: const TextStyle(
-                                  color: Colors.white70, fontSize: 12),
-                            ),
+                            if (nearest != null)
+                              Row(
+                                children: [
+                                  const Icon(Icons.near_me_rounded,
+                                      color: Color(0xFF00E5FF), size: 12),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _distanceLabel(nearest),
+                                    style: const TextStyle(
+                                        color: Color(0xFF00E5FF),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                '${alarm.stops.length} parada(s) · '
+                                '${alarm.settings.defaultRadiusMeters.toInt()}m',
+                                style: const TextStyle(
+                                    color: Colors.white70, fontSize: 12),
+                              ),
                           ],
                         ),
                       ),

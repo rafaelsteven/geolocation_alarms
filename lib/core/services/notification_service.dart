@@ -37,19 +37,34 @@ class NotificationService {
       onDidReceiveBackgroundNotificationResponse: _onBgNotificationResponse,
     );
 
-    // Create Android channels
-    const alarmChannel = AndroidNotificationChannel(
-      _N.alarmChannelId,
-      _N.alarmChannelName,
-      description: 'Fired when you arrive at a geofence stop',
-      importance: Importance.max,
-      playSound: true,
-      enableVibration: true,
-    );
-    await _plugin
+    final androidImpl = _plugin
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(alarmChannel);
+            AndroidFlutterLocalNotificationsPlugin>();
+
+    // Alarm trigger channel (high importance — plays sound)
+    await androidImpl?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _N.alarmChannelId,
+        _N.alarmChannelName,
+        description: 'Fired when you arrive at a geofence stop',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      ),
+    );
+
+    // Background service channel — default importance so it shows on lock screen
+    await androidImpl?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'geo_alarm_bg_channel',
+        'GeoAlarm Servicio',
+        description: 'Monitoreo de ubicación en segundo plano',
+        importance: Importance.defaultImportance,
+        playSound: false,
+        enableVibration: false,
+        showBadge: false,
+      ),
+    );
   }
 
   Future<void> requestPermission() async {

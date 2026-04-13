@@ -1,3 +1,4 @@
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -62,8 +63,13 @@ class PreferencesService {
 
   // ── Locale ───────────────────────────────────────────────────────────────────
 
-  Locale get locale =>
-      Locale(_prefs.getString(_kLocale) ?? 'en');
+  Locale get locale {
+    final saved = _prefs.getString(_kLocale);
+    if (saved != null) return Locale(saved);
+    // Default to device language (es if Spanish, otherwise en)
+    final deviceLang = PlatformDispatcher.instance.locale.languageCode;
+    return deviceLang == 'es' ? const Locale('es') : const Locale('en');
+  }
 
   Future<void> setLocale(Locale locale) =>
       _prefs.setString(_kLocale, locale.languageCode);

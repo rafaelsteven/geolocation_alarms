@@ -16,6 +16,9 @@ import '../providers/edit_alarm_provider.dart';
 
 const _uuid = Uuid();
 
+String _tCtx(BuildContext context, String en, String es) =>
+    Localizations.localeOf(context).languageCode == 'es' ? es : en;
+
 class AddStopPage extends ConsumerStatefulWidget {
   /// Null = add new stop; non-null = edit existing stop.
   final AlarmStop? existingStop;
@@ -33,6 +36,7 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
 
   // Default: Guayaquil, Ecuador
   LatLng _pinPosition = const LatLng(-2.1894, -79.8891);
+  LatLng? _currentPos;
   bool _loadingLocation = false;
   bool _loadingSearch = false;
   List<Map<String, dynamic>> _searchResults = [];
@@ -63,6 +67,15 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
   Future<void> _tryGetCurrentLocation() async {
     setState(() => _loadingLocation = true);
     try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        if (mounted) setState(() => _loadingLocation = false);
+        return;
+      }
       final pos = await Geolocator.getCurrentPosition(
         locationSettings:
             const LocationSettings(accuracy: LocationAccuracy.high),
@@ -70,6 +83,7 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
       if (!mounted) return;
       setState(() {
         _pinPosition = LatLng(pos.latitude, pos.longitude);
+        _currentPos = _pinPosition;
         _loadingLocation = false;
       });
       _mapController.move(_pinPosition, 15);
@@ -168,8 +182,9 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a name for this stop'),
+        SnackBar(
+          content: Text(_tCtx(context, 'Enter a name for this stop',
+              'Ingresa un nombre para esta parada')),
           backgroundColor: AppColors.error,
         ),
       );
@@ -200,7 +215,9 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
       appBar: AppBar(
         centerTitle: true,
         title: Text(
-          widget.existingStop == null ? 'Add Stop' : 'Edit Stop',
+          widget.existingStop == null
+              ? _tCtx(context, 'Add Stop', 'Agregar Parada')
+              : _tCtx(context, 'Edit Stop', 'Editar Parada'),
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
         ),
         leading: IconButton(
@@ -226,6 +243,28 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
               ),
               MarkerLayer(
                 markers: [
+                  // Current location blue dot
+                  if (_currentPos != null)
+                    Marker(
+                      point: _currentPos!,
+                      width: 20,
+                      height: 20,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.blue,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.blue.withValues(alpha: 0.4),
+                              blurRadius: 8,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  // Destination pin
                   Marker(
                     point: _pinPosition,
                     width: 40,
@@ -255,7 +294,7 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
                     controller: _searchCtrl,
                     onChanged: _onSearchChanged,
                     decoration: InputDecoration(
-                      hintText: 'Search location…',
+                      hintText: _tCtx(context, 'Search location…', 'Buscar lugar…'),
                       prefixIcon: const Icon(Icons.search_rounded,
                           color: AppColors.primary),
                       suffixIcon: _loadingSearch
@@ -389,7 +428,7 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
                   TextField(
                     controller: _nameCtrl,
                     decoration: InputDecoration(
-                      hintText: 'Stop name',
+                      hintText: _tCtx(context, 'Stop name', 'Nombre de la parada'),
                       prefixIcon: const Icon(Icons.label_outline_rounded,
                           color: AppColors.primary),
                       filled: true,
@@ -416,8 +455,8 @@ class _AddStopPageState extends ConsumerState<AddStopPage> {
                       ),
                       child: Text(
                         widget.existingStop == null
-                            ? 'Add Stop'
-                            : 'Save Stop',
+                            ? _tCtx(context, 'Add Stop', 'Agregar Parada')
+                            : _tCtx(context, 'Save Stop', 'Guardar Parada'),
                         style: const TextStyle(
                             fontSize: 16, fontWeight: FontWeight.w700),
                       ),
