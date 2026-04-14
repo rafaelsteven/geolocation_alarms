@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/alarm_audio_service.dart';
+import '../../../../core/services/tile_cache_service.dart';
 import '../../domain/entities/alarm_settings.dart';
 import '../../domain/entities/alarm_stop.dart';
 import '../providers/alarm_providers.dart';
@@ -481,8 +482,10 @@ class _StopsMap extends StatelessWidget {
           ),
           children: [
             TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              urlTemplate: TileCacheService.urlTemplate,
               userAgentPackageName: 'com.example.geolocation_alarms',
+              tileProvider: TileCacheService.instance.tileProvider() ??
+                  NetworkTileProvider(),
             ),
             CircleLayer(
               circles: stops

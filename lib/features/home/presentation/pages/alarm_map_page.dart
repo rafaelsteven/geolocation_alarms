@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/tile_cache_service.dart';
 import '../../../alarms/domain/entities/alarm.dart';
 import '../../../alarms/domain/entities/alarm_stop.dart';
 import '../../../alarms/presentation/pages/edit_alarm_page.dart';
@@ -113,9 +114,10 @@ class _AlarmMapPageState extends State<AlarmMapPage> {
             options: MapOptions(initialCenter: _center, initialZoom: 13),
             children: [
               TileLayer(
-                urlTemplate:
-                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: TileCacheService.urlTemplate,
                 userAgentPackageName: 'com.example.geolocation_alarms',
+                tileProvider: TileCacheService.instance.tileProvider() ??
+                    NetworkTileProvider(),
               ),
               // Circles — selected one gets the accent color
               CircleLayer(

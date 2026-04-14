@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/services/alarm_audio_service.dart';
+import 'offline_map_page.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -149,6 +150,28 @@ class SettingsPage extends ConsumerWidget {
                     onChanged: notifier.setThemeMode,
                   ),
                 ],
+              ),
+            ),
+          ]),
+
+          const SizedBox(height: 24),
+
+          // ── OFFLINE MAPS ─────────────────────────────────────────────────
+          _SectionHeader(
+              label: _t(settings.locale, 'OFFLINE MAPS', 'MAPAS SIN INTERNET')),
+          _SettingsCard(children: [
+            _SettingRow(
+              icon: Icons.download_for_offline_rounded,
+              iconBg: const Color(0xFFDCFCE7),
+              iconColor: const Color(0xFF16A34A),
+              label: _t(settings.locale, 'Manage offline maps',
+                  'Gestionar mapas sin internet'),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: Color(0xFFC7C7CC), size: 20),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const OfflineMapPage()),
               ),
             ),
           ]),

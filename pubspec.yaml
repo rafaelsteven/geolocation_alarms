@@ -58,6 +58,7 @@ dependencies:
 
   # Map
   flutter_map: ^7.0.2
+  flutter_map_tile_caching: ^9.1.0
   latlong2: ^0.9.1
   http: ^1.2.2
 

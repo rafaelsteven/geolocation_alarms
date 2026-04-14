@@ -5,6 +5,7 @@ import 'app/app.dart';
 import 'core/services/background_alarm_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/preferences_service.dart';
+import 'core/services/tile_cache_service.dart';
 import 'features/alarms/data/models/alarm_hive_model.dart';
 import 'features/alarms/data/models/alarm_settings_hive_model.dart';
 import 'features/alarms/data/models/alarm_stop_hive_model.dart';
@@ -31,6 +32,7 @@ void main() async {
 
   // ── Other services ──────────────────────────────────────────────
   await PreferencesService.instance.init();
+  await TileCacheService.instance.init();
 
   Widget? notifPage;
   if (!kIsWeb) {

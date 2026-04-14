@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../core/services/tile_cache_service.dart';
 import '../../../../core/utils/distance_utils.dart';
 import '../../../alarms/domain/entities/alarm.dart';
 import '../../../alarms/domain/entities/alarm_stop.dart';
@@ -546,9 +547,10 @@ class _ActiveAlarmCard extends ConsumerWidget {
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    urlTemplate: TileCacheService.urlTemplate,
                     userAgentPackageName: 'com.example.geolocation_alarms',
+                    tileProvider: TileCacheService.instance.tileProvider() ??
+                        NetworkTileProvider(),
                   ),
                   CircleLayer(
                     circles: alarm.stops

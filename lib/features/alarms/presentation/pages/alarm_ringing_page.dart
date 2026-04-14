@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/providers/app_settings_provider.dart';
+import '../../../../core/services/tile_cache_service.dart';
 import '../../../../core/services/alarm_audio_service.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../domain/entities/alarm.dart';
@@ -175,9 +176,10 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
             ),
             children: [
               TileLayer(
-                urlTemplate:
-                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: TileCacheService.urlTemplate,
                 userAgentPackageName: 'com.example.geolocation_alarms',
+                tileProvider: TileCacheService.instance.tileProvider() ??
+                    NetworkTileProvider(),
               ),
             ],
           ),
@@ -407,10 +409,12 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                           ),
                           children: [
                             TileLayer(
-                              urlTemplate:
-                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              urlTemplate: TileCacheService.urlTemplate,
                               userAgentPackageName:
                                   'com.example.geolocation_alarms',
+                              tileProvider:
+                                  TileCacheService.instance.tileProvider() ??
+                                      NetworkTileProvider(),
                             ),
                             MarkerLayer(
                               markers: [
