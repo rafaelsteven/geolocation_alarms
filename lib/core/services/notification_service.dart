@@ -8,9 +8,6 @@ import '../../features/alarms/domain/entities/alarm_stop.dart';
 abstract class _N {
   static const alarmChannelId = 'geo_alarm_channel';
   static const alarmChannelName = 'GeoAlarm Alerts';
-  // bgChannel used by flutter_background_service directly; kept for reference
-  // static const bgChannelId = 'geo_alarm_bg_channel';
-  // static const bgChannelName = 'GeoAlarm Background';
   static const alarmNotifId = 1001;
 }
 
@@ -41,7 +38,7 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
 
-    // Alarm trigger channel (high importance — plays sound)
+    // Alarm trigger channel (max importance — plays sound, shows on lock screen)
     await androidImpl?.createNotificationChannel(
       const AndroidNotificationChannel(
         _N.alarmChannelId,
@@ -53,7 +50,7 @@ class NotificationService {
       ),
     );
 
-    // Background service channel — default importance so it shows on lock screen
+    // Background service channel
     await androidImpl?.createNotificationChannel(
       const AndroidNotificationChannel(
         'geo_alarm_bg_channel',
@@ -78,6 +75,11 @@ class NotificationService {
         ?.requestPermissions(alert: true, badge: true, sound: true);
   }
 
+  /// Returns notification launch details if the app was opened from a notification.
+  Future<NotificationAppLaunchDetails?> getLaunchDetails() async {
+    return _plugin.getNotificationAppLaunchDetails();
+  }
+
   /// Shows the full-screen alarm notification when a stop is triggered.
   Future<void> showAlarmNotification({
     required Alarm alarm,
@@ -92,21 +94,10 @@ class NotificationService {
       fullScreenIntent: true,
       category: AndroidNotificationCategory.alarm,
       visibility: NotificationVisibility.public,
-      autoCancel: false,
+      // Auto-dismiss once the ringing page opens
+      autoCancel: true,
       ongoing: false,
-      actions: [
-        const AndroidNotificationAction(
-          'stop_alarm',
-          'Stop',
-          cancelNotification: true,
-        ),
-        AndroidNotificationAction(
-          'snooze_alarm',
-          'Snooze 2 min',
-          inputs: [],
-        ),
-      ],
-      // Encode alarm/stop ids in payload so actions can find them
+      // No action buttons — the ringing page handles interaction
     );
 
     const iosDetails = DarwinNotificationDetails(
@@ -146,31 +137,32 @@ void _onBgNotificationResponse(NotificationResponse response) {
 }
 
 void _handleNotifAction(NotificationResponse response) {
-  final action = response.actionId;
-  if (action == 'stop_alarm') {
-    // Broadcast so the app can update state
-    _NotifActionBus.instance._controller.add(_NotifAction.stop);
-  } else if (action == 'snooze_alarm') {
-    _NotifActionBus.instance._controller.add(_NotifAction.snooze);
-  } else {
-    // Tapped the notification body → open ringing screen (handled in app)
-    _NotifActionBus.instance._controller.add(_NotifAction.open);
-  }
+  // Tapped the notification body → open ringing screen (handled in app)
+  _NotifActionBus.instance._controller.add(
+    _NotifPayload(action: _NotifAction.open, payload: response.payload),
+  );
 }
 
-enum _NotifAction { stop, snooze, open }
+enum _NotifAction { open }
 
-/// Simple bus so other layers can listen to notification actions.
+class _NotifPayload {
+  final _NotifAction action;
+  final String? payload;
+  const _NotifPayload({required this.action, required this.payload});
+}
+
+/// Simple bus so other layers can listen to notification taps.
 class _NotifActionBus {
   _NotifActionBus._();
   static final _NotifActionBus instance = _NotifActionBus._();
 
-  final _controller = StreamController<_NotifAction>.broadcast();
-  Stream<_NotifAction> get stream => _controller.stream;
+  final _controller = StreamController<_NotifPayload>.broadcast();
+  Stream<_NotifPayload> get stream => _controller.stream;
 }
 
-/// Public API for listening to notification actions anywhere in the app.
+/// Public API for listening to notification taps anywhere in the app.
 class NotificationActionBus {
-  static Stream<String> get actions =>
-      _NotifActionBus.instance.stream.map((a) => a.name);
+  /// Emits the raw payload string when the user taps a notification.
+  static Stream<String?> get taps =>
+      _NotifActionBus.instance.stream.map((p) => p.payload);
 }

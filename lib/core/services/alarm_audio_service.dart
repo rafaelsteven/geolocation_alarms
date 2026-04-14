@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
 
@@ -9,38 +11,61 @@ class AlarmAudioService {
   final AudioPlayer _player = AudioPlayer();
   bool _playing = false;
 
-  /// Available sound names (map to `assets/sounds/{name}.mp3`).
-  static const sounds = ['chimes', 'bell', 'beep'];
+  /// Built-in sound keys. Each maps to an Android system content URI.
+  static const sounds = ['alarm', 'ringtone', 'notification'];
+
+  /// Human-readable labels for each built-in sound.
+  static const soundLabels = [
+    'Alarma del sistema',
+    'Tono de llamada',
+    'Notificación',
+  ];
+
+  /// Returns the Android content:// URI for a built-in sound key.
+  static String systemUri(String? key) {
+    switch (key) {
+      case 'ringtone':
+        return 'content://settings/System/ringtone';
+      case 'notification':
+        return 'content://settings/System/notification_sound';
+      default:
+        // 'alarm' and null both use the system alarm sound
+        return 'content://settings/System/alarm_alert';
+    }
+  }
+
+  /// Returns true if [soundName] is a file-system path (custom sound).
+  static bool isCustomPath(String? soundName) =>
+      soundName != null && soundName.startsWith('/');
 
   /// Starts playing the alarm sound in a loop.
   ///
-  /// If [soundName] is null or the asset is not found, falls back to
-  /// the platform default notification sound via a URL.
+  /// [soundName] can be:
+  ///   - null / 'alarm' / 'ringtone' / 'notification' → system sound URI
+  ///   - A file path starting with '/' → custom file on device
   Future<void> play({String? soundName}) async {
     if (_playing) return;
     try {
-      if (soundName != null) {
-        await _player.setReleaseMode(ReleaseMode.loop);
-        await _player.play(AssetSource('sounds/$soundName.mp3'));
+      await _player.setReleaseMode(ReleaseMode.loop);
+
+      if (isCustomPath(soundName) && File(soundName!).existsSync()) {
+        await _player.play(DeviceFileSource(soundName));
       } else {
-        // Fallback: play a short beep URL (works without assets)
-        await _player.setReleaseMode(ReleaseMode.loop);
-        await _player.play(
-          UrlSource(
-            'https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3',
-          ),
-        );
+        // UrlSource on Android handles content:// URIs via ExoPlayer
+        await _player.play(UrlSource(systemUri(soundName)));
       }
       _playing = true;
     } catch (_) {
-      // If audio fails, vibration-only mode
+      // If audio fails, continue in vibration-only mode
+      _playing = false;
     }
   }
 
   Future<void> stop() async {
-    if (!_playing) return;
-    await _player.stop();
     _playing = false;
+    try {
+      await _player.stop();
+    } catch (_) {}
     await Vibration.cancel();
   }
 

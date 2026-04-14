@@ -61,6 +61,9 @@ dependencies:
   latlong2: ^0.9.1
   http: ^1.2.2
 
+  # File picker (for custom alarm sounds)
+  file_picker: ^8.1.2
+
   # Utilities
   uuid: ^4.5.1
   intl: ^0.20.1

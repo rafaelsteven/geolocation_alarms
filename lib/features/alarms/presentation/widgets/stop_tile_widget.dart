@@ -24,12 +24,19 @@ class StopTileWidget extends ConsumerWidget {
       leading: Container(
         width: 36,
         height: 36,
-        decoration: const BoxDecoration(
-          color: AppColors.primaryLight,
+        decoration: BoxDecoration(
+          color: stop.isTriggered
+              ? AppColors.success.withValues(alpha: 0.15)
+              : AppColors.primaryLight,
           shape: BoxShape.circle,
         ),
-        child: const Icon(Icons.location_on_rounded,
-            color: AppColors.primary, size: 18),
+        child: Icon(
+          stop.isTriggered
+              ? Icons.check_circle_rounded
+              : Icons.location_on_rounded,
+          color: stop.isTriggered ? AppColors.success : AppColors.primary,
+          size: 18,
+        ),
       ),
       title: Text(
         stop.name,

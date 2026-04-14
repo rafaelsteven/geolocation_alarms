@@ -72,13 +72,13 @@ class _PermissionsPageState extends State<PermissionsPage> {
 
               // ── Title & subtitle ──────────────────────────────────────────
               Text(
-                'Power up your GeoAlarm',
+                'Activa tu GeoAlarm',
                 style: AppTextStyles.permissionTitle,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
               Text(
-                'To ensure GeoAlarm wakes you up exactly when you arrive, we need access to a few things:',
+                'Para que GeoAlarm te despierte exactamente cuando llegues, necesitamos acceso a lo siguiente:',
                 style: AppTextStyles.permissionSubtitle,
                 textAlign: TextAlign.center,
               ),
@@ -90,18 +90,18 @@ class _PermissionsPageState extends State<PermissionsPage> {
                 icon: Icons.location_on_rounded,
                 iconColor: AppColors.primary,
                 iconBg: AppColors.primaryLight,
-                title: 'Location Access',
+                title: 'Acceso a ubicación',
                 description:
-                    'Required to track your journey and detect when you reach your destination.',
+                    'Necesario para rastrear tu trayecto y detectar cuando llegas a tu destino.',
               ),
               const SizedBox(height: 12),
               const PermissionItemWidget(
                 icon: Icons.notifications_rounded,
                 iconColor: Color(0xFF7C3AED),
                 iconBg: Color(0xFFF3E8FF),
-                title: 'Notifications',
+                title: 'Notificaciones',
                 description:
-                    'Ensures the alarm rings loudly even if the app is running in the background.',
+                    'Permite que la alarma suene con fuerza incluso si la app está en segundo plano.',
               ),
 
               const Spacer(flex: 3),
@@ -131,7 +131,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
                           ),
                         )
                       : const Text(
-                          'Allow Access',
+                          'Permitir acceso',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -146,7 +146,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
               TextButton(
                 onPressed: _isLoading ? null : _skipPermissions,
                 child: Text(
-                  'Not now',
+                  'Ahora no',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,

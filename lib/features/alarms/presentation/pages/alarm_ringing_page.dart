@@ -39,13 +39,10 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
   static const _lockScreenChannel =
       MethodChannel('com.example.geolocation_alarms/lock_screen');
 
-  // Ripple controllers (regular UI)
   late AnimationController _w1, _w2, _w3;
 
-  Timer? _snoozeTimer;
   Timer? _clockTimer;
 
-  int _snoozeSecs = 60;
   DateTime _now = DateTime.now();
   bool _lockScreenEnabled = false;
   LatLng? _currentPos;
@@ -58,7 +55,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    // Ripple waves — each 2 s, staggered by 650 ms
     _w1 = AnimationController(vsync: this, duration: const Duration(seconds: 2))
       ..repeat();
     _w2 = AnimationController(vsync: this, duration: const Duration(seconds: 2));
@@ -71,12 +67,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
-
-    // Listen to notification action buttons (Stop / Snooze)
-    NotificationActionBus.actions.listen((action) {
-      if (action == 'stop') _stopAlarm();
-      if (action == 'snooze') _snooze();
-    }).onError((_) {});
   }
 
   void _init() {
@@ -89,9 +79,7 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
           (s) => s?.id == widget.stopId,
           orElse: () => null,
         );
-    _snoozeSecs = _alarm?.settings.snoozeDurationSeconds ?? 60;
-    _lockScreenEnabled =
-        ref.read(appSettingsProvider).lockScreenEnabled;
+    _lockScreenEnabled = ref.read(appSettingsProvider).lockScreenEnabled;
 
     if (_lockScreenEnabled && !kIsWeb) {
       _lockScreenChannel.invokeMethod('enableLockScreen').catchError((_) {});
@@ -101,6 +89,10 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     }
 
     if (mounted) setState(() {});
+
+    // Dismiss the notification immediately so it doesn't linger in the tray
+    NotificationService.instance.cancelAlarmNotification();
+
     _startAlarm();
     _fetchLocation();
   }
@@ -123,7 +115,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
   }
 
   Future<void> _stopAlarm() async {
-    _snoozeTimer?.cancel();
     await AlarmAudioService.instance.stop();
     await NotificationService.instance.cancelAlarmNotification();
     if (!kIsWeb) {
@@ -138,28 +129,15 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     }
   }
 
-  Future<void> _snooze() async {
-    await AlarmAudioService.instance.stop();
-    await NotificationService.instance.cancelAlarmNotification();
-    if (!kIsWeb) {
-      await _lockScreenChannel
-          .invokeMethod('disableLockScreen')
-          .catchError((_) {});
-    }
-    _snoozeTimer = Timer(Duration(seconds: _snoozeSecs), _startAlarm);
-    if (mounted) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      Navigator.of(context).pop();
-    }
-  }
-
   @override
   void dispose() {
     _w1.dispose();
     _w2.dispose();
     _w3.dispose();
-    _snoozeTimer?.cancel();
     _clockTimer?.cancel();
+    // Always stop audio and vibration when the page is removed from the tree,
+    // even if _stopAlarm() was never called (e.g. back gesture while locked).
+    AlarmAudioService.instance.stop();
     if (!kIsWeb) {
       _lockScreenChannel
           .invokeMethod('disableLockScreen')
@@ -183,10 +161,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     final stopPos = _stop != null
         ? LatLng(_stop!.lat, _stop!.lng)
         : const LatLng(-2.1894, -79.8891);
-
-    final snoozeLabel = _snoozeSecs >= 60
-        ? 'Snooze ${_snoozeSecs ~/ 60} min'
-        : 'Snooze ${_snoozeSecs}s';
 
     return Scaffold(
       body: Stack(
@@ -257,7 +231,7 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                 ),
                 const Spacer(flex: 1),
                 const Text(
-                  "You're almost there!",
+                  "¡Ya casi llegas!",
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
@@ -301,49 +275,28 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                 const Spacer(flex: 2),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        width: double.infinity,
-                        height: 56,
-                        child: ElevatedButton.icon(
-                          onPressed: _stopAlarm,
-                          icon: const Icon(Icons.stop_circle_rounded, size: 20),
-                          label: const Text(
-                            'Stop Alarm',
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w700),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16)),
-                          ),
-                        ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: ElevatedButton.icon(
+                      onPressed: _stopAlarm,
+                      icon: const Icon(Icons.stop_circle_rounded, size: 20),
+                      label: const Text(
+                        'Detener alarma',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700),
                       ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: TextButton.icon(
-                          onPressed: _snooze,
-                          icon: const Icon(Icons.alarm_rounded,
-                              size: 18, color: Colors.white70),
-                          label: Text(
-                            snoozeLabel,
-                            style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500),
-                          ),
-                        ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 40),
               ],
             ),
           ),
@@ -360,12 +313,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     final stopPos = _stop != null
         ? LatLng(_stop!.lat, _stop!.lng)
         : const LatLng(-2.1894, -79.8891);
-
-    final snoozeLabel = _snoozeSecs >= 60
-        ? (isEs
-            ? 'Posponer ${_snoozeSecs ~/ 60} min'
-            : 'Snooze ${_snoozeSecs ~/ 60} min')
-        : (isEs ? 'Posponer ${_snoozeSecs}s' : 'Snooze ${_snoozeSecs}s');
 
     final hour = _now.hour.toString().padLeft(2, '0');
     final minute = _now.minute.toString().padLeft(2, '0');
@@ -467,7 +414,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                             ),
                             MarkerLayer(
                               markers: [
-                                // Destination pin
                                 Marker(
                                   point: stopPos,
                                   width: 32,
@@ -478,7 +424,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                                     size: 32,
                                   ),
                                 ),
-                                // Current location blue dot
                                 if (_currentPos != null)
                                   Marker(
                                     point: _currentPos!,
@@ -505,7 +450,6 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                             ),
                           ],
                         ),
-                        // Dark border overlay
                         Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(20),
@@ -549,24 +493,7 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
                 isEs: isEs,
               ),
 
-              const SizedBox(height: 20),
-
-              // ── Snooze ───────────────────────────────────────────────────
-              TextButton.icon(
-                onPressed: _snooze,
-                icon: const Icon(Icons.alarm_rounded,
-                    size: 16, color: Colors.white54),
-                label: Text(
-                  snoozeLabel,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 32),
+              const SizedBox(height: 48),
             ],
           ),
         ),
@@ -788,7 +715,7 @@ class _TopBar extends StatelessWidget {
                     color: Color(0xFF00E5FF), size: 14),
                 SizedBox(width: 6),
                 Text(
-                  'ARRIVING NOW',
+                  'LLEGANDO AHORA',
                   style: TextStyle(
                     color: Color(0xFF00E5FF),
                     fontSize: 12,
@@ -799,8 +726,7 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(Icons.settings_rounded,
-              color: Colors.white70, size: 22),
+          const SizedBox(width: 48), // Balance the close button
         ],
       ),
     );

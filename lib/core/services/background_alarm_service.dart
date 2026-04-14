@@ -45,10 +45,8 @@ class BackgroundAlarmService {
       final running = await _service.isRunning();
       if (!running) await _service.startService();
     } catch (e) {
-      // Log but don't crash the app if the service fails to start
       debugPrint('[BackgroundAlarmService] start failed: $e');
     }
-    // Flag for BootReceiver
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('has_active_alarms', true);
   }
@@ -82,21 +80,16 @@ class BackgroundAlarmService {
 void _onStart(ServiceInstance service) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Init Hive in the background isolate
   await Hive.initFlutter();
   if (!Hive.isAdapterRegistered(0)) Hive.registerAdapter(AlarmHiveAdapter());
   if (!Hive.isAdapterRegistered(1)) Hive.registerAdapter(AlarmStopHiveAdapter());
   if (!Hive.isAdapterRegistered(2)) Hive.registerAdapter(AlarmSettingsHiveAdapter());
   await AlarmRepositoryImpl.openBox();
 
-  // Init notifications in the background isolate
   await NotificationService.instance.init();
 
   final repo = AlarmRepositoryImpl();
   final tracker = TriggerTracker(requiredConsecutiveReadings: 2);
-
-  // Snoozed stops: stopId → DateTime when snooze expires
-  final Map<String, DateTime> snoozed = {};
 
   // ── Service commands ─────────────────────────────────────────────────────
   service.on('stopService').listen((_) => service.stopSelf());
@@ -110,20 +103,20 @@ void _onStart(ServiceInstance service) async {
     }
   });
 
-  service.on('snooze').listen((data) {
-    final stopId = data?['stopId'] as String?;
-    final secs = (data?['seconds'] as num?)?.toInt() ?? 120;
-    if (stopId != null) {
-      snoozed[stopId] = DateTime.now().add(Duration(seconds: secs));
-    }
-  });
-
   // ── Location polling timer ───────────────────────────────────────────────
   Timer.periodic(const Duration(seconds: 5), (_) async {
     try {
-      // Keep alive on Android
       if (service is AndroidServiceInstance) {
         if (!(await service.isForegroundService())) return;
+      }
+
+      final alarms = await repo.getAll();
+      final activeAlarms = alarms.where((a) => a.isActive).toList();
+
+      // Stop the service when there are no active alarms
+      if (activeAlarms.isEmpty) {
+        service.stopSelf();
+        return;
       }
 
       final pos = await Geolocator.getCurrentPosition(
@@ -132,17 +125,8 @@ void _onStart(ServiceInstance service) async {
         ),
       );
 
-      final alarms = await repo.getAll();
-      final activeAlarms = alarms.where((a) => a.isActive).toList();
-
       for (final alarm in activeAlarms) {
         for (final stop in alarm.pendingStops) {
-          // Respect snooze
-          final snoozeExpiry = snoozed[stop.id];
-          if (snoozeExpiry != null && DateTime.now().isBefore(snoozeExpiry)) {
-            continue;
-          }
-
           final effectiveRadius = alarm.settings.sameRadiusForAll
               ? alarm.settings.defaultRadiusMeters
               : (stop.radiusMeters ?? alarm.settings.defaultRadiusMeters);
@@ -161,11 +145,11 @@ void _onStart(ServiceInstance service) async {
 
           if (!shouldFire) continue;
 
-          // Fire notification
+          // Fire notification (brings app to front via fullScreenIntent)
           await NotificationService.instance
               .showAlarmNotification(alarm: alarm, stop: stop);
 
-          // Notify main isolate (if alive)
+          // Notify main isolate (if alive) to show ringing page
           service.invoke('alarm_triggered', {
             'alarmId': alarm.id,
             'stopId': stop.id,
@@ -173,12 +157,12 @@ void _onStart(ServiceInstance service) async {
             'distance': distanceM.round(),
           });
 
-          // Persist triggered state in this isolate's Hive
-          await _markStopTriggered(repo, alarm, stop.id);
+          // Persist triggered state
+          await _markStopTriggered(repo, alarm, stop.id, service);
         }
       }
 
-      // Find nearest pending stop and compute remaining distance
+      // Update foreground notification with distance to nearest pending stop
       double? nearestRemaining;
       String? nearestName;
       for (final alarm in activeAlarms) {
@@ -228,18 +212,26 @@ void _onStart(ServiceInstance service) async {
 }
 
 Future<void> _markStopTriggered(
-    AlarmRepositoryImpl repo, Alarm alarm, String stopId) async {
+    AlarmRepositoryImpl repo,
+    Alarm alarm,
+    String stopId,
+    ServiceInstance service) async {
   final updatedStops = alarm.stops.map((s) {
     return s.id == stopId ? s.copyWith(isTriggered: true) : s;
   }).toList();
 
   final updated = alarm.copyWith(stops: updatedStops);
-  // In one-time mode, deactivate if all stops are done
-  final final_ = (updated.settings.isOneTime && updated.allStopsTriggered)
+
+  // Always deactivate the alarm once all stops have been triggered,
+  // regardless of one-time vs. repeat mode.
+  final final_ = updated.allStopsTriggered
       ? updated.copyWith(isActive: false)
       : updated;
 
   await repo.save(final_);
+
+  // If no more active alarms remain, the timer will stop the service on the
+  // next tick. Nothing extra needed here.
 }
 
 @pragma('vm:entry-point')

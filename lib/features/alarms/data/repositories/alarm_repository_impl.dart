@@ -21,6 +21,11 @@ class AlarmRepositoryImpl implements IAlarmRepository {
     return _box.values.map((m) => m.toDomain()).toList();
   }
 
+  /// Synchronous read — only safe after [openBox] has completed.
+  List<Alarm> getAllSync() {
+    return _box.values.map((m) => m.toDomain()).toList();
+  }
+
   @override
   Future<void> save(Alarm alarm) async {
     await _box.put(alarm.id, AlarmHiveModel.fromDomain(alarm));

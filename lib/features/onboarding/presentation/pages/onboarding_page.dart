@@ -17,9 +17,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   static final List<OnboardingSlideData> _slides = [
     OnboardingSlideData(
-      title: 'Set your destination',
+      title: 'Define tu destino',
       description:
-          'Search for any place on the map and set a radius. GeoAlarm will alert you the moment you arrive.',
+          'Busca cualquier lugar en el mapa y establece un radio. GeoAlarm te avisará en el momento en que llegues.',
       icon: Icons.location_on_rounded,
       iconColor: AppColors.primary,
       illustration: _PhoneMockup(
@@ -27,17 +27,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
       ),
     ),
     OnboardingSlideData(
-      title: 'Works with screen off',
+      title: 'Funciona con la pantalla apagada',
       description:
-          'GeoAlarm monitors your location efficiently in the background, saving your battery while keeping you safe even when your phone is locked.',
+          'GeoAlarm monitorea tu ubicación de forma eficiente en segundo plano, ahorrando batería y manteniéndote seguro incluso cuando el teléfono está bloqueado.',
       icon: Icons.lock_outline_rounded,
       iconColor: AppColors.primary,
       illustration: _PhoneMockupWithNotification(),
     ),
     OnboardingSlideData(
-      title: 'Wake up on arrival',
+      title: 'Despierta al llegar',
       description:
-          'Never miss your stop again. GeoAlarm rings loudly the moment you reach your destination, even from deep sleep.',
+          'No vuelvas a perderte tu parada. GeoAlarm suena fuerte en el momento en que llegas a tu destino, incluso desde el sueño más profundo.',
       icon: Icons.alarm_rounded,
       iconColor: AppColors.primary,
       illustration: _PhoneMockup(
@@ -103,7 +103,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     TextButton(
                       onPressed: _skip,
                       child: Text(
-                        'Skip',
+                        'Omitir',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -146,7 +146,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        isLastPage ? 'Get Started' : 'Next',
+                        isLastPage ? 'Comenzar' : 'Siguiente',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -307,7 +307,7 @@ class _PhoneMockupWithNotification extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                'Tracking active in background',
+                                'Seguimiento activo en segundo plano',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: Colors.white,

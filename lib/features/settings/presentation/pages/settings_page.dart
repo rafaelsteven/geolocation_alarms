@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,7 +41,7 @@ class SettingsPage extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    settings.defaultSound ?? _t(settings.locale, 'Default', 'Por defecto'),
+                    _soundDisplayName(settings.defaultSound, settings.locale),
                     style: const TextStyle(color: Color(0xFF8E8E93), fontSize: 14),
                   ),
                   const SizedBox(width: 4),
@@ -200,11 +201,18 @@ class SettingsPage extends ConsumerWidget {
   String _t(Locale locale, String en, String es) =>
       locale.languageCode == 'es' ? es : en;
 
+  String _soundDisplayName(String? sound, Locale locale) {
+    if (sound == null) return _t(locale, 'Default', 'Por defecto');
+    final idx = AlarmAudioService.sounds.indexOf(sound);
+    if (idx >= 0) return AlarmAudioService.soundLabels[idx];
+    if (AlarmAudioService.isCustomPath(sound)) return sound.split('/').last;
+    return sound;
+  }
+
   void _showSoundPicker(
       BuildContext context, WidgetRef ref, AppSettings settings) {
     final notifier = ref.read(appSettingsProvider.notifier);
-    final options = [null, ...AlarmAudioService.sounds];
-    final locale = settings.locale;
+    final current = settings.defaultSound;
 
     showModalBottomSheet(
       context: context,
@@ -223,29 +231,77 @@ class SettingsPage extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(2)),
             ),
             const SizedBox(height: 8),
-            ...options.map((s) {
-              final label = s ?? _t(locale, 'Default', 'Por defecto');
-              final isSelected = settings.defaultSound == s;
-              return ListTile(
+            // Default system alarm
+            ListTile(
+              leading: Icon(Icons.music_note_rounded,
+                  color: current == null
+                      ? AppColors.primary
+                      : Colors.grey.shade500),
+              title: Text(
+                _t(settings.locale, 'Default (System Alarm)',
+                    'Alarma del sistema (predeterminado)'),
+                style: TextStyle(
+                    fontWeight:
+                        current == null ? FontWeight.w700 : FontWeight.w400),
+              ),
+              trailing: current == null
+                  ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                  : null,
+              onTap: () {
+                notifier.setDefaultSound(null);
+                Navigator.pop(context);
+              },
+            ),
+            // Built-in system sounds
+            for (var i = 0; i < AlarmAudioService.sounds.length; i++)
+              ListTile(
                 leading: Icon(Icons.music_note_rounded,
-                    color: isSelected
+                    color: current == AlarmAudioService.sounds[i]
                         ? AppColors.primary
                         : Colors.grey.shade500),
-                title: Text(label,
-                    style: TextStyle(
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w400)),
-                trailing: isSelected
-                    ? const Icon(Icons.check_rounded,
-                        color: AppColors.primary)
+                title: Text(
+                  AlarmAudioService.soundLabels[i],
+                  style: TextStyle(
+                      fontWeight: current == AlarmAudioService.sounds[i]
+                          ? FontWeight.w700
+                          : FontWeight.w400),
+                ),
+                trailing: current == AlarmAudioService.sounds[i]
+                    ? const Icon(Icons.check_rounded, color: AppColors.primary)
                     : null,
                 onTap: () {
-                  notifier.setDefaultSound(s);
+                  notifier.setDefaultSound(AlarmAudioService.sounds[i]);
                   Navigator.pop(context);
                 },
-              );
-            }),
+              ),
+            // Custom file from device
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded,
+                  color: AppColors.primary),
+              title: Text(
+                AlarmAudioService.isCustomPath(current)
+                    ? current!.split('/').last
+                    : _t(settings.locale, 'Choose from device…',
+                        'Elegir del dispositivo…'),
+                style: TextStyle(
+                    fontWeight: AlarmAudioService.isCustomPath(current)
+                        ? FontWeight.w700
+                        : FontWeight.w400),
+              ),
+              trailing: AlarmAudioService.isCustomPath(current)
+                  ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                  : null,
+              onTap: () async {
+                Navigator.pop(context);
+                final result = await FilePicker.platform.pickFiles(
+                  type: FileType.audio,
+                  allowMultiple: false,
+                );
+                if (result != null && result.files.single.path != null) {
+                  notifier.setDefaultSound(result.files.single.path!);
+                }
+              },
+            ),
             const SizedBox(height: 8),
           ],
         ),

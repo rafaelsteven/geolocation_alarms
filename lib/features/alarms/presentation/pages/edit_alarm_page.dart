@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -265,7 +266,7 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        settings.sound ?? _t(context, 'Default', 'Por defecto'),
+                        _soundDisplayName(context, settings.sound),
                         style: const TextStyle(
                             color: AppColors.textSecondary, fontSize: 14),
                       ),
@@ -333,9 +334,15 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
     );
   }
 
+  String _soundDisplayName(BuildContext context, String? sound) {
+    if (sound == null) return _t(context, 'Default', 'Por defecto');
+    final idx = AlarmAudioService.sounds.indexOf(sound);
+    if (idx >= 0) return AlarmAudioService.soundLabels[idx];
+    if (AlarmAudioService.isCustomPath(sound)) return sound.split('/').last;
+    return sound;
+  }
+
   void _showSoundPicker(BuildContext context, String? current) {
-    final defaultLabel = _t(context, 'Default', 'Por defecto');
-    final options = [defaultLabel, ...AlarmAudioService.sounds];
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -353,24 +360,56 @@ class _EditAlarmPageState extends ConsumerState<EditAlarmPage> {
                       color: Colors.grey.shade300,
                       borderRadius: BorderRadius.circular(2))),
               const SizedBox(height: 12),
-              ...options.map((name) {
-                final isSelected = (current ?? defaultLabel) == name;
-                return ListTile(
-                  title: Text(name,
-                      style: TextStyle(
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w400)),
-                  trailing: isSelected
-                      ? const Icon(Icons.check_rounded, color: AppColors.primary)
-                      : null,
+              // Built-in system sounds (null = default alarm)
+              _SoundOption(
+                label: _t(context, 'Default (System Alarm)', 'Alarma del sistema (predeterminado)'),
+                soundKey: null,
+                current: current,
+                onTap: () {
+                  ref.read(editAlarmProvider.notifier).setSound(null);
+                  Navigator.pop(context);
+                },
+              ),
+              for (var i = 0; i < AlarmAudioService.sounds.length; i++)
+                _SoundOption(
+                  label: AlarmAudioService.soundLabels[i],
+                  soundKey: AlarmAudioService.sounds[i],
+                  current: current,
                   onTap: () {
-                    ref.read(editAlarmProvider.notifier).setSound(
-                        name == defaultLabel ? null : name);
+                    ref.read(editAlarmProvider.notifier)
+                        .setSound(AlarmAudioService.sounds[i]);
                     Navigator.pop(context);
                   },
-                );
-              }),
+                ),
+              // Custom file
+              ListTile(
+                leading: const Icon(Icons.folder_open_rounded,
+                    color: AppColors.primary),
+                title: Text(
+                  AlarmAudioService.isCustomPath(current)
+                      ? current!.split('/').last
+                      : _t(context, 'Choose from device…', 'Elegir del dispositivo…'),
+                  style: TextStyle(
+                    fontWeight: AlarmAudioService.isCustomPath(current)
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                  ),
+                ),
+                trailing: AlarmAudioService.isCustomPath(current)
+                    ? const Icon(Icons.check_rounded, color: AppColors.primary)
+                    : null,
+                onTap: () async {
+                  Navigator.pop(context);
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.audio,
+                    allowMultiple: false,
+                  );
+                  if (result != null && result.files.single.path != null) {
+                    ref.read(editAlarmProvider.notifier)
+                        .setSound(result.files.single.path!);
+                  }
+                },
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -447,14 +486,18 @@ class _StopsMap extends StatelessWidget {
             ),
             CircleLayer(
               circles: stops
-                  .map((s) => CircleMarker(
-                        point: LatLng(s.lat, s.lng),
-                        radius: _radiusFor(s),
-                        useRadiusInMeter: true,
-                        color: AppColors.primary.withValues(alpha: 0.15),
-                        borderColor: AppColors.primary.withValues(alpha: 0.7),
-                        borderStrokeWidth: 2,
-                      ))
+                  .map((s) {
+                    final color =
+                        s.isTriggered ? AppColors.success : AppColors.primary;
+                    return CircleMarker(
+                      point: LatLng(s.lat, s.lng),
+                      radius: _radiusFor(s),
+                      useRadiusInMeter: true,
+                      color: color.withValues(alpha: 0.15),
+                      borderColor: color.withValues(alpha: 0.7),
+                      borderStrokeWidth: 2,
+                    );
+                  })
                   .toList(),
             ),
             MarkerLayer(
@@ -463,9 +506,13 @@ class _StopsMap extends StatelessWidget {
                         point: LatLng(s.lat, s.lng),
                         width: 32,
                         height: 32,
-                        child: const Icon(
-                          Icons.location_pin,
-                          color: AppColors.primary,
+                        child: Icon(
+                          s.isTriggered
+                              ? Icons.check_circle_rounded
+                              : Icons.location_pin,
+                          color: s.isTriggered
+                              ? AppColors.success
+                              : AppColors.primary,
                           size: 32,
                         ),
                       ))
@@ -498,6 +545,38 @@ class _SectionCard extends StatelessWidget {
       ),
       padding: const EdgeInsets.all(16),
       child: child,
+    );
+  }
+}
+
+class _SoundOption extends StatelessWidget {
+  final String label;
+  final String? soundKey;
+  final String? current;
+  final VoidCallback onTap;
+
+  const _SoundOption({
+    required this.label,
+    required this.soundKey,
+    required this.current,
+    required this.onTap,
+  });
+
+  bool get _isSelected => current == soundKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(Icons.music_note_rounded,
+          color: _isSelected ? AppColors.primary : Colors.grey.shade500),
+      title: Text(label,
+          style: TextStyle(
+              fontWeight:
+                  _isSelected ? FontWeight.w700 : FontWeight.w400)),
+      trailing: _isSelected
+          ? const Icon(Icons.check_rounded, color: AppColors.primary)
+          : null,
+      onTap: onTap,
     );
   }
 }

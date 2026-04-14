@@ -552,15 +552,19 @@ class _ActiveAlarmCard extends ConsumerWidget {
                   ),
                   CircleLayer(
                     circles: alarm.stops
-                        .map((s) => CircleMarker(
-                              point: LatLng(s.lat, s.lng),
-                              radius: _radiusFor(s),
-                              useRadiusInMeter: true,
-                              color: AppColors.primary.withValues(alpha: 0.15),
-                              borderColor:
-                                  AppColors.primary.withValues(alpha: 0.7),
-                              borderStrokeWidth: 2,
-                            ))
+                        .map((s) {
+                          final color = s.isTriggered
+                              ? AppColors.success
+                              : AppColors.primary;
+                          return CircleMarker(
+                            point: LatLng(s.lat, s.lng),
+                            radius: _radiusFor(s),
+                            useRadiusInMeter: true,
+                            color: color.withValues(alpha: 0.15),
+                            borderColor: color.withValues(alpha: 0.7),
+                            borderStrokeWidth: 2,
+                          );
+                        })
                         .toList(),
                   ),
                   MarkerLayer(
@@ -569,9 +573,13 @@ class _ActiveAlarmCard extends ConsumerWidget {
                               point: LatLng(s.lat, s.lng),
                               width: 32,
                               height: 32,
-                              child: const Icon(
-                                Icons.location_pin,
-                                color: AppColors.primary,
+                              child: Icon(
+                                s.isTriggered
+                                    ? Icons.check_circle_rounded
+                                    : Icons.location_pin,
+                                color: s.isTriggered
+                                    ? AppColors.success
+                                    : AppColors.primary,
                                 size: 32,
                               ),
                             ))
