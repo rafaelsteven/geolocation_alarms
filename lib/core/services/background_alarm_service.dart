@@ -10,6 +10,7 @@ import '../../features/alarms/data/models/alarm_stop_hive_model.dart';
 import '../../features/alarms/data/repositories/alarm_repository_impl.dart';
 import '../../features/alarms/domain/entities/alarm.dart';
 import '../utils/distance_utils.dart';
+import 'alarm_audio_service.dart';
 import 'notification_service.dart';
 
 /// Configures and controls the Flutter background service.
@@ -59,6 +60,11 @@ class BackgroundAlarmService {
 
   Future<bool> get isRunning => _service.isRunning();
 
+  /// Tell the background isolate to stop alarm audio (hand off to ringing page).
+  void stopAlarmAudio() {
+    _service.invoke('stopAlarmAudio');
+  }
+
   /// Listen for alarm-triggered events from the bg isolate.
   Stream<Map<String, dynamic>?> get alarmTriggeredStream =>
       _service.on('alarm_triggered');
@@ -91,8 +97,26 @@ void _onStart(ServiceInstance service) async {
   final repo = AlarmRepositoryImpl();
   final tracker = TriggerTracker(requiredConsecutiveReadings: 2);
 
+  // Tracks whether the background isolate currently owns alarm audio playback.
+  // Cleared when the ringing page (main isolate) takes over via 'stopAlarmAudio'.
+  bool bgAudioActive = false;
+
   // ── Service commands ─────────────────────────────────────────────────────
-  service.on('stopService').listen((_) => service.stopSelf());
+  service.on('stopService').listen((_) async {
+    if (bgAudioActive) {
+      await AlarmAudioService.instance.stop();
+      bgAudioActive = false;
+    }
+    service.stopSelf();
+  });
+
+  // Main isolate (ringing page) requests audio handoff when it opens.
+  service.on('stopAlarmAudio').listen((_) async {
+    if (bgAudioActive) {
+      await AlarmAudioService.instance.stop();
+      bgAudioActive = false;
+    }
+  });
 
   service.on('updateNotification').listen((data) async {
     if (service is AndroidServiceInstance) {
@@ -115,6 +139,10 @@ void _onStart(ServiceInstance service) async {
 
       // Stop the service when there are no active alarms
       if (activeAlarms.isEmpty) {
+        if (bgAudioActive) {
+          await AlarmAudioService.instance.stop();
+          bgAudioActive = false;
+        }
         service.stopSelf();
         return;
       }
@@ -144,6 +172,15 @@ void _onStart(ServiceInstance service) async {
           );
 
           if (!shouldFire) continue;
+
+          // ── Play alarm audio + vibration immediately from the background
+          //    service so the user hears the alarm even when another app is
+          //    in the foreground.  The ringing page takes over when opened.
+          if (!bgAudioActive) {
+            bgAudioActive = true;
+            AlarmAudioService.instance.play(soundName: alarm.settings.sound);
+            if (alarm.settings.vibration) AlarmAudioService.instance.vibrate();
+          }
 
           // Fire notification (brings app to front via fullScreenIntent)
           await NotificationService.instance

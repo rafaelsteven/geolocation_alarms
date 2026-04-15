@@ -120,6 +120,35 @@ class NotificationService {
     await _plugin.cancel(_N.alarmNotifId);
   }
 
+  /// Shows a test notification identical to a real alarm notification.
+  Future<void> showTestNotification({required String stopName}) async {
+    final androidDetails = AndroidNotificationDetails(
+      _N.alarmChannelId,
+      _N.alarmChannelName,
+      channelDescription: 'GeoAlarm arrival alert',
+      importance: Importance.max,
+      priority: Priority.max,
+      fullScreenIntent: true,
+      category: AndroidNotificationCategory.alarm,
+      visibility: NotificationVisibility.public,
+      autoCancel: true,
+      ongoing: false,
+    );
+    const iosDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentSound: true,
+      presentBadge: false,
+      interruptionLevel: InterruptionLevel.critical,
+    );
+    await _plugin.show(
+      _N.alarmNotifId,
+      '🚨 Ya vas a llegar a: $stopName',
+      'Prueba de alarma — toca para abrir',
+      NotificationDetails(android: androidDetails, iOS: iosDetails),
+      payload: 'test|test',
+    );
+  }
+
   Future<void> cancelAll() async {
     await _plugin.cancelAll();
   }

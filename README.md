@@ -17,3 +17,5 @@ For help getting started with Flutter development, view the
 samples, guidance on mobile development, and a full API reference.
 flutter pub get
 flutter run  ||  flutter run -d chrome
+
+flutter build apk --release

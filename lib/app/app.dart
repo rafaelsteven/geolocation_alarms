@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_colors.dart';
 import '../core/providers/app_settings_provider.dart';
 
+/// Global navigator key — lets any service push routes without a BuildContext.
+final geoAlarmNavigatorKey = GlobalKey<NavigatorState>();
+
 class GeoAlarmApp extends StatelessWidget {
   final Widget initialPage;
 
@@ -80,6 +83,7 @@ class _AppRoot extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
 
     return MaterialApp(
+      navigatorKey: geoAlarmNavigatorKey,
       title: 'GeoAlarm',
       debugShowCheckedModeBanner: false,
       theme: _lightTheme(),

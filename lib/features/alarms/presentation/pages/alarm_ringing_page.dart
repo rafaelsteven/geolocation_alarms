@@ -10,9 +10,10 @@ import 'package:latlong2/latlong.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/providers/app_settings_provider.dart';
-import '../../../../core/services/tile_cache_service.dart';
 import '../../../../core/services/alarm_audio_service.dart';
+import '../../../../core/services/background_alarm_service.dart';
 import '../../../../core/services/notification_service.dart';
+import '../../../../core/services/tile_cache_service.dart';
 import '../../domain/entities/alarm.dart';
 import '../../domain/entities/alarm_stop.dart';
 import '../providers/alarm_providers.dart';
@@ -46,6 +47,7 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
 
   DateTime _now = DateTime.now();
   bool _lockScreenEnabled = false;
+  bool _stopping = false;
   LatLng? _currentPos;
 
   Alarm? _alarm;
@@ -91,7 +93,15 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
 
     if (mounted) setState(() {});
 
-    // Dismiss the notification immediately so it doesn't linger in the tray
+    // Hand off audio from the background service to this page.
+    // The background service may already be playing the alarm sound (started
+    // the moment the geofence fired so the user hears it immediately, even
+    // when the app was in the background). Stop it before we start our own.
+    if (!kIsWeb) {
+      BackgroundAlarmService.instance.stopAlarmAudio();
+    }
+
+    // Dismiss the notification so it doesn't linger in the tray
     NotificationService.instance.cancelAlarmNotification();
 
     _startAlarm();
@@ -108,25 +118,34 @@ class _AlarmRingingPageState extends ConsumerState<AlarmRingingPage>
     } catch (_) {}
   }
 
-  Future<void> _startAlarm() async {
-    await AlarmAudioService.instance.play(soundName: _alarm?.settings.sound);
+  void _startAlarm() {
+    // Fire both concurrently — don't let audio preparation delay vibration.
+    AlarmAudioService.instance.play(soundName: _alarm?.settings.sound);
     if (_alarm?.settings.vibration ?? true) {
-      await AlarmAudioService.instance.vibrate();
+      AlarmAudioService.instance.vibrate();
     }
   }
 
   Future<void> _stopAlarm() async {
-    await AlarmAudioService.instance.stop();
-    await NotificationService.instance.cancelAlarmNotification();
-    if (!kIsWeb) {
-      await _lockScreenChannel
-          .invokeMethod('disableLockScreen')
-          .catchError((_) {});
-    }
-    await ref.read(alarmListProvider.notifier).refresh();
-    if (mounted) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      Navigator.of(context).pop();
+    if (_stopping) return;
+    _stopping = true;
+    try {
+      await AlarmAudioService.instance.stop();
+      // Fire-and-forget — no need to block on these.
+      NotificationService.instance.cancelAlarmNotification();
+      if (!kIsWeb) {
+        _lockScreenChannel
+            .invokeMethod('disableLockScreen')
+            .catchError((_) {});
+      }
+      await ref.read(alarmListProvider.notifier).refresh();
+    } catch (_) {
+      // Even if something fails, always dismiss the page.
+    } finally {
+      if (mounted) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        Navigator.of(context).pop();
+      }
     }
   }
 

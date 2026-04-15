@@ -40,23 +40,39 @@ class AlarmAudioService {
 
   /// Starts playing the alarm sound in a loop.
   ///
+  /// Uses the Android ALARM audio stream so it overrides silent/vibrate mode.
   /// [soundName] can be:
   ///   - null / 'alarm' / 'ringtone' / 'notification' → system sound URI
   ///   - A file path starting with '/' → custom file on device
   Future<void> play({String? soundName}) async {
     if (_playing) return;
     try {
+      // Set audio context to alarm stream BEFORE playing.
+      // This ensures sound plays even when the phone is on silent/vibrate.
+      await _player.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          contentType: AndroidContentType.sonification,
+          usageType: AndroidUsageType.alarm,
+          audioFocus: AndroidAudioFocus.gainTransientExclusive,
+          isSpeakerphoneOn: false,
+          stayAwake: true,
+        ),
+        iOS: AudioContextIOS(
+          category: AVAudioSessionCategory.playback,
+          options: const {},
+        ),
+      ));
+
       await _player.setReleaseMode(ReleaseMode.loop);
 
       if (isCustomPath(soundName) && File(soundName!).existsSync()) {
         await _player.play(DeviceFileSource(soundName));
       } else {
-        // UrlSource on Android handles content:// URIs via ExoPlayer
         await _player.play(UrlSource(systemUri(soundName)));
       }
       _playing = true;
     } catch (_) {
-      // If audio fails, continue in vibration-only mode
+      // Audio failed — continue in vibration-only mode.
       _playing = false;
     }
   }
@@ -66,16 +82,23 @@ class AlarmAudioService {
     try {
       await _player.stop();
     } catch (_) {}
-    await Vibration.cancel();
+    try {
+      await Vibration.cancel();
+    } catch (_) {}
   }
 
+  /// Starts looping vibration. Returns immediately (fire-and-forget on device).
   Future<void> vibrate() async {
-    final canVibrate = await Vibration.hasVibrator();
-    if (!canVibrate) return;
-    await Vibration.vibrate(
-      pattern: [0, 500, 300, 500, 300, 1000],
-      repeat: 0,
-    );
+    try {
+      final canVibrate = await Vibration.hasVibrator();
+      if (canVibrate != true) return;
+      // repeat: 0 loops the pattern from index 0 indefinitely.
+      // This call returns as soon as the native command is sent.
+      await Vibration.vibrate(
+        pattern: [0, 500, 300, 500, 300, 1000],
+        repeat: 0,
+      );
+    } catch (_) {}
   }
 
   bool get isPlaying => _playing;

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../../../../app/app.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text_styles.dart';
 import '../../../../core/services/tile_cache_service.dart';
@@ -115,7 +116,10 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   void _showRingingPage(Map<String, dynamic> data) {
-    Navigator.of(context).push(
+    // Use the global navigator key so the ringing page always appears on top,
+    // regardless of which screen the user is currently viewing.
+    final nav = geoAlarmNavigatorKey.currentState ?? Navigator.of(context);
+    nav.push(
       MaterialPageRoute(
         builder: (_) => AlarmRingingPage(
           alarmId: data['alarmId'] as String,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/services/alarm_audio_service.dart';
+import '../../../../core/services/notification_service.dart';
 import 'offline_map_page.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -151,6 +154,18 @@ class SettingsPage extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
+          ]),
+
+          const SizedBox(height: 24),
+
+          // ── ALARM TEST ───────────────────────────────────────────────────
+          _SectionHeader(
+              label: _t(settings.locale, 'ALARM TEST', 'PRUEBA DE ALARMA')),
+          _SettingsCard(children: [
+            Padding(
+              padding: const EdgeInsets.all(4),
+              child: _AlarmTestWidget(locale: settings.locale),
             ),
           ]),
 
@@ -622,6 +637,188 @@ class _ThemeSegment extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Alarm test widget ──────────────────────────────────────────────────────────
+
+class _AlarmTestWidget extends ConsumerStatefulWidget {
+  final Locale locale;
+  const _AlarmTestWidget({required this.locale});
+
+  @override
+  ConsumerState<_AlarmTestWidget> createState() => _AlarmTestWidgetState();
+}
+
+class _AlarmTestWidgetState extends ConsumerState<_AlarmTestWidget> {
+  Timer? _timer;
+  int _remaining = 0; // seconds left in countdown
+  bool _active = false; // test is playing
+  int _delaySec = 5; // countdown duration
+
+  String get _t => widget.locale.languageCode == 'es' ? 'es' : 'en';
+  String _l(String en, String es) => _t == 'es' ? es : en;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startCountdown() {
+    setState(() {
+      _remaining = _delaySec;
+      _active = false;
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) async {
+      if (!mounted) { t.cancel(); return; }
+      if (_remaining <= 1) {
+        t.cancel();
+        final sound = ref.read(appSettingsProvider).defaultSound;
+        final vibration = ref.read(appSettingsProvider).vibration;
+        // Fire notification + sound + vibration simultaneously.
+        NotificationService.instance
+            .showTestNotification(stopName: _l('Test stop', 'Parada de prueba'));
+        AlarmAudioService.instance.play(soundName: sound);
+        if (vibration) AlarmAudioService.instance.vibrate();
+        if (mounted) setState(() { _remaining = 0; _active = true; });
+      } else {
+        if (mounted) setState(() => _remaining--);
+      }
+    });
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    AlarmAudioService.instance.stop();
+    NotificationService.instance.cancelAlarmNotification();
+    setState(() { _remaining = 0; _active = false; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isCountdown = _remaining > 0;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Delay selector
+          Row(
+            children: [
+              Text(
+                _l('Delay', 'Retraso'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+              const Spacer(),
+              for (final sec in [5, 10, 15])
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: GestureDetector(
+                    onTap: (isCountdown || _active)
+                        ? null
+                        : () => setState(() => _delaySec = sec),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: _delaySec == sec
+                            ? AppColors.primary
+                            : Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${sec}s',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _delaySec == sec
+                              ? Colors.white
+                              : Colors.grey.shade600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Status / countdown
+          if (isCountdown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    _l('Firing in $_remaining s…',
+                        'Sonará en $_remaining s…'),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.primary,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+
+          if (_active)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.volume_up_rounded,
+                      color: AppColors.primary, size: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    _l('Alarm active — tap Stop to silence',
+                        'Alarma activa — toca Detener para silenciar'),
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.primary,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+
+          // Action button
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    (isCountdown || _active) ? Colors.red : AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: Icon((isCountdown || _active)
+                  ? Icons.stop_rounded
+                  : Icons.alarm_rounded),
+              label: Text(
+                (isCountdown || _active)
+                    ? _l('Stop', 'Detener')
+                    : _l('Test alarm', 'Probar alarma'),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              onPressed:
+                  (isCountdown || _active) ? _stop : _startCountdown,
+            ),
+          ),
         ],
       ),
     );
